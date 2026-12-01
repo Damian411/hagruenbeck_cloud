@@ -38,6 +38,19 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+class _GruenbeckCloudApi(PyGruenbeckCloud):
+    """Handle empty SE commissioning dates with pygruenbeck_cloud 1.3.3."""
+
+    async def _get_device_infos_request(
+        self, device: Device, endpoint: str = ""
+    ) -> Any:
+        data = await super()._get_device_infos_request(device, endpoint)
+        if endpoint == "" and device.is_softliq_se() and isinstance(data, dict):
+            if data.get("startUp") == "":
+                return {**data, "startUp": None}
+        return data
+
+
 class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
     """Grünbeck Cloud Coordinator."""
 
@@ -49,7 +62,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         config_entry: ConfigEntry,
     ) -> None:
         """Initialize Coordinator."""
-        self.api = PyGruenbeckCloud(
+        self.api = _GruenbeckCloudApi(
             username=config_entry.data[CONF_USERNAME],
             password=config_entry.data[CONF_PASSWORD],
         )
