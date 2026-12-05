@@ -213,20 +213,19 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 try:
                     await self.api.listen(callback=self.async_set_updated_data)
                 except (
-                    PyGruenbeckCloudConnectionError,
-                    PyGruenbeckCloudConnectionClosedError,
+                    ClientError,
+                    PyGruenbeckCloudError,
                     PyGruenbeckCloudResponseStatusError,
+                    TimeoutError,
                 ) as err:
-                    self.last_update_success = False
+                    # HTTP polling still supplies data when the push channel drops.
                     self.logger.warning("WebSocket listen failed: %s", err)
-                except PyGruenbeckCloudError as err:
-                    self.last_update_success = False
-                    self.async_update_listeners()
-                    self.logger.warning("WebSocket error: %s", err)
             finally:
                 # Only the active listen generation may reset shared state.
                 if listen_generation == self._ws_generation:
                     await self._reset_websocket()
+                    if self._listeners and not self.hass.is_stopping:
+                        self._schedule_refresh()
 
         async def close_websocket(_: Event) -> None:
             """Close WebSocket connection."""
@@ -370,7 +369,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     await self._reset_websocket()
                     return device
 
-            self.update_interval = UPDATE_INTERVAL
             return device
         except PyGruenbeckCloudMissingAuthTokenError as err:
             raise ConfigEntryAuthFailed(
