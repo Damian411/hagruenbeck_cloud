@@ -4,7 +4,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from marshmallow import ValidationError
 from pygruenbeck_cloud import PyGruenbeckCloud
+from pygruenbeck_cloud.const import API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
 from pygruenbeck_cloud.exceptions import (
     PyGruenbeckCloudConnectionClosedError,
     PyGruenbeckCloudConnectionError,
@@ -43,7 +45,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class _GruenbeckCloudApi(PyGruenbeckCloud):
-    """Handle empty SE commissioning dates with pygruenbeck_cloud 1.3.3."""
+    """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
     async def _get_device_infos_request(
         self, device: Device, endpoint: str = ""
@@ -52,6 +54,10 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
         if endpoint == "" and device.is_softliq_se() and isinstance(data, dict):
             if data.get("startUp") == "":
                 return {**data, "startUp": None}
+        if endpoint == API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS and isinstance(data, list):
+            for entry in data:
+                if isinstance(entry, dict):
+                    entry.pop("limeRetained", None)
         return data
 
 
@@ -115,7 +121,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             # closed but the session can remain stuck, freezing updates (#199).
             self.api = self._create_api()
             if old_device is not None:
-                self.api.device = old_device
+                await self.api.set_device(old_device, init=False)
 
     @callback
     def consume_pending_alerts(self) -> list[DeviceError]:
@@ -303,6 +309,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     PyGruenbeckCloudError,
                     PyGruenbeckCloudResponseStatusError,
                     TimeoutError,
+                    ValidationError,
                 ) as err:
                     self.logger.debug("Daily measurements unavailable: %s", err)
 
