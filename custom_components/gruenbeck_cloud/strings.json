@@ -306,6 +306,9 @@
       }
     },
     "switch": {
+      "alarm_notifications": {
+        "name": "Alarm notifications"
+      },
       "buzzer": {
         "name": "Audio signal on error"
       },
