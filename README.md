@@ -1,18 +1,11 @@
-# Grünbeck Cloud Homeassistant Component
-
-<p align="center">
-    <a href="https://www.gruenbeck.com/" target="_blank"><img src="https://www.gruenbeck.com/typo3conf/ext/sitepackage_gruenbeck/Resources/Public/Images/gruenbeck-logo.svg" alt="Gruenbeck" /></a>
-</p>
+# Grünbeck Cloud for Home Assistant
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
-[![GitHub release](https://img.shields.io/github/release/p0l0/hagruenbeck_cloud)](https://github.com/p0l0/hagruenbeck_cloud/releases)
-![Build Pipeline](https://img.shields.io/github/actions/workflow/status/p0l0/hagruenbeck_cloud/validate.yaml)
-![License](https://img.shields.io/github/license/p0l0/hagruenbeck_cloud)
+[![GitHub release](https://img.shields.io/github/release/Damian411/hagruenbeck_cloud)](https://github.com/Damian411/hagruenbeck_cloud/releases)
+![License](https://img.shields.io/github/license/Damian411/hagruenbeck_cloud)
 
-![Project maintenance](https://img.shields.io/badge/maintainer-%40p0l0-blue.svg)
-[![BuyMeCoffee](https://img.shields.io/badge/buy%20me%20a%20coffee-donate-yellow.svg)](https://www.buymeacoffee.com/p0l0)
 
-Custom Component to integrate Grünbeck Cloud based Water softeners into [Home Assistant](https://www.home-assistant.io/).
+Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https://www.home-assistant.io/). This fork is maintained by [Damian411](https://github.com/Damian411) and is based on [p0l0/hagruenbeck_cloud](https://github.com/p0l0/hagruenbeck_cloud). See the [fork releases](https://github.com/Damian411/hagruenbeck_cloud/releases) for installable versions.
 
 **This integration will set up the following entities.**
 
@@ -20,13 +13,17 @@ Custom Component to integrate Grünbeck Cloud based Water softeners into [Home A
 |-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
 | __Binary sensor__                                           |                                                                                                                                                              ||
 | `binary_sensor.<device_name>_has_error`                     | Binary sensor showing if we have an error or not<br /><br />The `errors` attribute contains error history                                                    | :white_check_mark: |
+| `binary_sensor.<device_name>_has_warning` | On while there is an unresolved warning. The `warnings` attribute lists open warnings. | :white_check_mark: |
+| `binary_sensor.<device_name>_salt_supply_low` | On while the device reports an unresolved low-salt alert (error code `26`). | :white_check_mark: |
+| __Event__ | | |
+| `event.<device_name>_device_alert` | Timestamp and details of the latest newly detected unresolved alert. | :white_check_mark: |
 | __Sensor__                                                  |                                                                                                                                                              ||
 | `sensor.<device_name>_next_regeneration`                    | Sensor showing when next regeneration will be                                                                                                                | :white_check_mark: |
 | `sensor.<device_name>_next_service`                         | Sensor showing how many days left until next service                                                                                                         | :no_entry_sign: |
 | `sensor.<device_name>_raw_water`                            | Sensor showing configured raw water value                                                                                                                    | :white_check_mark: |
 | `sensor.<device_name>_regeneration_counter`                 | Sensor showing current regeneration counter                                                                                                                  | :white_check_mark: |
-| `sensor.<device_name>_current_flow_rate`                    | Sensor showing current flow rate in m³/h                                                                                                                     | :white_check_mark: |
-| `sensor.<device_name>_current_flow_rate_2`                  | Sensor showing current flow rate for Exchanger 2 in m³/h                                                                                                     | :no_entry_sign:    |
+| `sensor.<device_name>_current_flow_rate` | Current flow in m³/h. Supports long-term statistics when enabled. | :no_entry_sign: |
+| `sensor.<device_name>_current_flow_rate_2` | Current flow for exchanger 2 in m³/h. Supports long-term statistics when enabled. | :no_entry_sign: |
 | `sensor.<device_name>_last_service`                         | Sensor showing when last service was                                                                                                                         | :white_check_mark: |
 | `sensor.<device_name>_regeneration_remaining_time`          | Sensor showing the remaining amount / time of current regeneration step”                                                                                     | :no_entry_sign: |
 | `sensor.<device_name>_regeneration_step`                    | Sensor showing the current regeneration step                                                                                                                 | :white_check_mark: |
@@ -34,11 +31,16 @@ Custom Component to integrate Grünbeck Cloud based Water softeners into [Home A
 | `sensor.<device_name>_remaining_capacity_percentage_2`      | Sensor showing remaining salt capacity for Exchanger 2 in %                                                                                                  | :no_entry_sign:    |
 | `sensor.<device_name>_remaining_capacity_volume`            | Sensor showing remaining salt capacity in m³                                                                                                                 | :white_check_mark: |
 | `sensor.<device_name>_remaining_capacity_volume_2`          | Sensor showing remaining salt capacity for Exchanger 2 in m³                                                                                                 | :no_entry_sign:    |
-| `sensor.<device_name>_salt_consumption`                     | Sensor showing current salt consumption in kg<br /><br />The `daily_usage` attribute contains the salt usage of the last 3 days                              | :white_check_mark: |
-| `sensor.<device_name>_salt_range`                           | Sensor showing how many days left until salt is empty (SD18 does not support it, and returns 999)                                                            | :white_check_mark: |
+| `sensor.<device_name>_salt_consumption` | Current salt consumption in grams. The `daily_usage` attribute contains the daily salt history reported by the cloud. | :white_check_mark: |
+| `sensor.<device_name>_salt_consumption_today` | Salt used today in grams. | :white_check_mark: |
+| `sensor.<device_name>_salt_consumption_yesterday` | Salt used yesterday in grams. | :white_check_mark: |
+| `sensor.<device_name>_soft_water_quantity_today` | Soft water usage today in litres. | :white_check_mark: |
+| `sensor.<device_name>_soft_water_quantity_yesterday` | Soft water usage yesterday in litres. | :white_check_mark: |
+| `sensor.<device_name>_water_temperature` | Water temperature reported by softliQ.SE devices in °C. | :no_entry_sign: |
+| `sensor.<device_name>_salt_range` | Estimated days until salt is empty. Some models return a placeholder or a boolean. | :no_entry_sign: |
 | `sensor.<device_name>_soft_water`                           | Sensor showing the configured soft water value                                                                                                               | :white_check_mark: |
-| `sensor.<device_name>_soft_water_quantity`                  | Sensor showing current soft water quantity in liters<br /><br />The `daily_usage` attribute contains the soft water usage of the last 3 days                 | :white_check_mark: |
-| `sensor.<device_name>_soft_water_quantity_2`                | Sensor showing current soft water quantity for Exchanger 2 in liters<br /><br />The `daily_usage` attribute contains the soft water usage of the last 3 days | :no_entry_sign:    |
+| `sensor.<device_name>_soft_water_quantity`                  | Sensor showing current soft water quantity in liters<br /><br />The `daily_usage` attribute contains the daily soft water history reported by the cloud                 | :white_check_mark: |
+| `sensor.<device_name>_soft_water_quantity_2`                | Sensor showing current soft water quantity for Exchanger 2 in liters<br /><br />The `daily_usage` attribute contains the daily soft water history reported by the cloud | :no_entry_sign:    |
 | `sensor.<device_name>_startup`                              | Sensor showing start-up date                                                                                                                                 | :white_check_mark: |
 | `sensor.<device_name>_actual_value_soft_water_hardness`     | Sensor showing the actual value for soft water hardness                                                                                                      | :no_entry_sign:    |
 | `sensor.<device_name>_blending_flow_rate`                   | Sensor showing the blending flow rate                                                                                                                        | :no_entry_sign:    |
@@ -61,6 +63,7 @@ Custom Component to integrate Grünbeck Cloud based Water softeners into [Home A
 | `switch.<device_name>_dlst`                                 | Activate/Deactivate daylight saving time                                                                                                                     | :white_check_mark: |
 | `switch.<device_name>_email_notification`                   | Activate/Deactivate Email Notifications                                                                                                                      | :white_check_mark: |
 | `switch.<device_name>_push_notification`                    | Activate/Deactivate Push Notifications                                                                                                                       | :white_check_mark: |
+| `switch.<device_name>_alarm_notifications` | Enables local persistent alarm notifications in Home Assistant. The switch is available by default and starts off. | :white_check_mark: |
 | `switch.<device_name>_disinfection_monitoring`              | Activate/Deactivate disinfection monitoring<br /><br />__API returns an 500 error when trying to change__                                                    | :no_entry_sign:    |
 | `switch.<device_name>_fault_signal_contact`                 | Activate/Deactivate function fault signal contact<br /><br />__API returns an 500 error when trying to change__                                              | :no_entry_sign:    |
 | `switch.<device_name>_knx`                                  | Activate/Deactivate KNX connection<br /><br />__API returns an 500 error when trying to change__                                                             | :no_entry_sign:    |
@@ -143,7 +146,7 @@ Custom Component to integrate Grünbeck Cloud based Water softeners into [Home A
 | `select.<device_name>_mode_individual_sunday`               | Select sensor to change the individual operation mode for Sunday                                                                                             | :no_entry_sign:    |
 
  > [!NOTE]
- > Entity names are using translation, that means they will have a different name if you are not using english.
+ > The entity IDs in the table are examples. Actual IDs depend on the device name, language and entity registry. The defaults apply to newly created entities.
  
  > [!CAUTION]
  > Unfortunately some parameters can not be changed via API, it always returns an HTTP Error 500 with the error of type ‘unexpectedException’
@@ -159,27 +162,35 @@ Custom Component to integrate Grünbeck Cloud based Water softeners into [Home A
 
 
 # Installation
-## HACS (Recommended)
-This is currently not an official HACS integration and repository needs to be added to HACS.
 
-Assuming you have already installed and configured HACS, follow these steps:
+## HACS
 
-1. Navigate to the HACS integrations page
-2. Choose Integrations under HACS
-3. Click on the three small dots in the upper right corner and select `Custom repositories` and add this URL:
-```bash
-https://github.com/p0l0/hagruenbeck_cloud/
-```
-4. Click the '+' button on the bottom of the page
-5. Search for "Grünbeck Cloud", choose it, and click install in HACS
-6. Ready! Now continue with the configuration.
+1. Open HACS and choose **Custom repositories** from the three-dot menu.
+2. Add `https://github.com/Damian411/hagruenbeck_cloud` as type **Integration**.
+3. Open **Grünbeck Cloud Integration** in HACS and check that its repository points to **Damian411/hagruenbeck_cloud**.
+4. Download the integration and restart Home Assistant.
+
+To check the fork for a new release, use **Update information** in the HACS repository menu.
 
 # Configuration
 
-## Through the interface
-1. Navigate to `Settings > Devices & Services` and then click `Add Integration`
-2. Search for `Grünbeck Cloud`
-4. Enter your credentials for the Grünbeck Cloud
+1. Open **Settings → Devices & services → Add integration** in Home Assistant.
+2. Select **Grünbeck Cloud** and enter your Grünbeck Cloud credentials.
+3. If the account contains multiple devices, select the device to add. A single device is selected automatically.
+
+If Home Assistant requests reauthentication, enter the new credentials in the repair prompt. The selected device must be accessible with those credentials.
+
+## Alerts and persistent notifications
+
+The `device_alert` entity and the `gruenbeck_cloud_device_alert` event report newly detected unresolved warnings and errors. The event entity is unknown until it receives an alert. Alerts already open at startup are recorded as the initial state, so they do not fire a new event on every reload.
+
+Enable **Alarm notifications** on the device page to show one persistent Home Assistant notification with all current open warnings and errors. The next successful device refresh can also show alerts that were already open when the switch was turned on. The notification is updated as the alert list changes and dismissed when the last alert clears or the switch is turned off. A failed device read leaves the existing notification visible.
+
+## Data updates
+
+The integration normally polls device details and SE water temperature every six minutes. Device parameters are refreshed every 30 minutes. Water and salt history are loaded at startup, about once per hour, and on the first poll after the date changes in Home Assistant's time zone. Daily sensors display an unknown state when the cloud has not reported a value for the requested date.
+
+Live values can arrive between polls through the WebSocket. After a socket disconnect, the integration attempts to reconnect and uses the HTTP data while it is available. Some live sensors may remain unknown briefly after startup. On softliQ.SE, an empty commissioning date is shown as unknown.
 
 ## Energy/Water Dashboard
 
@@ -205,17 +216,17 @@ template:
           {%- endif -%}
 ```
 
-The sensor `sensor.<device_name>_soft_water_quantity` is not being pushed regularly via WebSocket, and to avoid overloading the Grünbeck Cloud API, this sensor will only be updated every 360 seconds.
+The cumulative soft water sensor may update less often than live values. Use the cumulative reading for the template above. The today and yesterday sensors represent individual days.
 
 If you get an error about missing statistics, it's because the entity needs to collect some data, it will be gone after a while.
-
-__REMEMBER__: _Entity names are using translation, that means they will have a different name if you are not using english._
 
 # LED Ring
 
 If you have a Grünbeck model with LED Ring, the communication between integration and Grünbeck cloud is considered as "operation by user". You should change the configuration of the ring, to only be active _in case of failure_, to avoid permanent light on.
 
 # Known Issues
+
+Some SE21 units report implausible water temperatures or a boolean salt-range value. Both sensors are disabled by default. The separate low-salt binary sensor uses the device's alert list.
 
 If you change the operation mode and nothing changes, check if the App shows the message _"The mode of operation will be changed after next regeneration"_ when you try to change the operation mode there. I currently was not able to find out how to identify this state.
 

@@ -26,6 +26,7 @@ jobs:
       - name: "ZIP the integration directory"
         shell: "bash"
         run: |
+          cp "${{ github.workspace }}/LICENSE" "${{ github.workspace }}/custom_components/gruenbeck_cloud/LICENSE"
           cd "${{ github.workspace }}/custom_components/gruenbeck_cloud"
           zip hagruenbeck_cloud.zip -r ./
 
