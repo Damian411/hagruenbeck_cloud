@@ -416,6 +416,7 @@ class GruenbeckCloudWaterTemperatureSensor(GruenbeckCloudEntity, SensorEntity):
     """Report the water temperature of an SE device."""
 
     _attr_translation_key = "water_temperature"
+    _attr_entity_registry_enabled_default = False
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_state_class = SensorStateClass.MEASUREMENT
