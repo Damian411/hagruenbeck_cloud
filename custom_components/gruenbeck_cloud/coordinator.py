@@ -22,6 +22,7 @@ from pygruenbeck_cloud.exceptions import (
 )
 from pygruenbeck_cloud.models import Device, DeviceError
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import (
@@ -37,6 +38,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
     DOMAIN,
     EVENT_DEVICE_ALERT,
@@ -113,6 +115,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._known_alert_keys: set[tuple[int, str, str]] = set()
         self._pending_alerts: list[DeviceError] = []
         self._alerts_initialized = False
+        self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
+        self._alarm_notification_message: str | None = None
         self._listen_task_running = False
         self._ws_generation = 0
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=UPDATE_INTERVAL)
@@ -174,6 +178,48 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         alerts = self._pending_alerts
         self._pending_alerts = []
         return alerts
+
+    @callback
+    def async_set_alarm_notifications(self, enabled: bool) -> None:
+        """Store the local notification preference."""
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            options={**self.config_entry.options, CONF_ALARM_NOTIFICATIONS: enabled},
+        )
+        if not enabled:
+            self._alarm_notification_message = None
+            persistent_notification.async_dismiss(
+                self.hass, self._alarm_notification_id
+            )
+
+    @callback
+    def _async_sync_alarm_notification(self, device: Device) -> None:
+        """Sync the notification from the last successful HTTP device read."""
+        if not self.config_entry.options.get(CONF_ALARM_NOTIFICATIONS, False):
+            return
+        if device.errors is None:
+            return
+
+        alerts = unresolved_errors(device)
+        if not alerts:
+            self._alarm_notification_message = None
+            persistent_notification.async_dismiss(
+                self.hass, self._alarm_notification_id
+            )
+            return
+
+        message = "\\n\\n".join(
+            f"**{alert.error_code} · {alert.message}**\\n\\n{alert.description}"
+            for alert in sorted(alerts, key=alert_key)
+        )
+        if message != self._alarm_notification_message:
+            persistent_notification.async_create(
+                self.hass,
+                message,
+                title=f"Grünbeck Cloud · {device.name}",
+                notification_id=self._alarm_notification_id,
+            )
+            self._alarm_notification_message = message
 
     def _process_device_alerts(self, device: Device) -> None:
         """Detect new unresolved alerts and notify Home Assistant."""
@@ -363,6 +409,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if not self.api.device:
                 await self.api.set_device_from_id(self._device_id)
             device = await self.api.get_device_infos()
+            self._async_sync_alarm_notification(device)
             now = monotonic()
             today = dt_util.now().date()
             if now >= self._next_parameter_refresh:
