@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
+from aiohttp import ClientError
 from marshmallow import ValidationError
 from pygruenbeck_cloud import PyGruenbeckCloud
 from pygruenbeck_cloud.const import API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
@@ -60,6 +62,18 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
                     entry.pop("limeRetained", None)
         return data
 
+    async def get_water_temperature(self, device: Device) -> float | None:
+        """Read the water temperature from the SE realtime resource."""
+        data = await self._get_device_infos_request(device, "update")
+        value = data.get("mtemp") if isinstance(data, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return None
+        try:
+            temperature = float(value)
+        except (ValueError, OverflowError):
+            return None
+        return temperature if math.isfinite(temperature) else None
+
 
 class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
     """Grünbeck Cloud Coordinator."""
@@ -74,6 +88,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         """Initialize Coordinator."""
         self.config_entry = config_entry
         self.api = self._create_api()
+        self.water_temperature: float | None = None
         self._device_id = config_entry.data[CONF_DEVICE_ID]
 
         self.unsub: CALLBACK_TYPE | None = None
@@ -84,7 +99,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._ws_generation = 0
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=UPDATE_INTERVAL)
 
-    def _create_api(self) -> PyGruenbeckCloud:
+    def _create_api(self) -> _GruenbeckCloudApi:
         """Create API client from config entry credentials."""
         api = _GruenbeckCloudApi(
             username=self.config_entry.data[CONF_USERNAME],
@@ -310,6 +325,18 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             await self.api.get_device_infos()
             device = await self.api.get_device_infos_parameters()
             self._process_device_alerts(device)
+
+            if device.is_softliq_se():
+                try:
+                    self.water_temperature = await self.api.get_water_temperature(device)
+                except (
+                    ClientError,
+                    PyGruenbeckCloudError,
+                    PyGruenbeckCloudResponseStatusError,
+                    TimeoutError,
+                ) as err:
+                    self.water_temperature = None
+                    self.logger.debug("Water temperature unavailable: %s", err)
 
             for fetch_measurements in (
                 self.api.get_device_water_measurements,

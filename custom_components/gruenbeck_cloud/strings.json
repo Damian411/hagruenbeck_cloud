@@ -184,6 +184,9 @@
       }
     },
     "sensor": {
+      "water_temperature": {
+        "name": "Water temperature"
+      },
       "actual_value_soft_water_hardness": {
         "name": "Actual value soft water hardness"
       },

@@ -320,6 +320,9 @@
       }
     },
     "sensor": {
+      "water_temperature": {
+        "name": "Wassertemperatur"
+      },
       "next_regeneration": {
         "name": "Nächste Regeneration"
       },
