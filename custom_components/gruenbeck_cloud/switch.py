@@ -18,7 +18,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import CONF_ALARM_NOTIFICATIONS, DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
 
@@ -152,13 +152,50 @@ async def async_setup_entry(
     config_entry: config_entries.ConfigEntry,
     add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the select platform."""
+    """Set up the switch platform."""
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
     add_entities(
         GruenbeckCloudSwitchEntity(coordinator, description)
         for description in SWITCHES
         if description.exists_fn(coordinator.data)
     )
+
+    add_entities([GruenbeckCloudAlarmNotificationSwitch(coordinator)])
+
+
+class GruenbeckCloudAlarmNotificationSwitch(GruenbeckCloudEntity, SwitchEntity):
+    """Control local Home Assistant alarm notifications."""
+
+    _attr_translation_key = "alarm_notifications"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_device_class = SwitchDeviceClass.SWITCH
+
+    def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
+        """Initialize the local notification switch."""
+        super().__init__(coordinator=coordinator)
+        self._attr_unique_id = f"{coordinator.data.serial_number}_alarm_notifications"
+
+    @property
+    def available(self) -> bool:
+        """Allow the local setting to be changed during cloud outages."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return the saved setting."""
+        return self.coordinator.config_entry.options.get(
+            CONF_ALARM_NOTIFICATIONS, False
+        )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable notifications for this device."""
+        self.coordinator.async_set_alarm_notifications(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable and dismiss notifications for this device."""
+        self.coordinator.async_set_alarm_notifications(False)
+        self.async_write_ha_state()
 
 
 class GruenbeckCloudSwitchEntity(GruenbeckCloudEntity, SwitchEntity):
