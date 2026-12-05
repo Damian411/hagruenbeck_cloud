@@ -171,6 +171,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="salt_range",
         translation_key="salt_range",
+        entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfTime.DAYS,
         # device_class=SensorDeviceClass.DURATION,
         value_fn=lambda device: device.realtime.salt_range,
