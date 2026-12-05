@@ -23,6 +23,7 @@ from homeassistant.const import (
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfMass,
+    UnitOfTemperature,
     UnitOfTime,
     UnitOfVolume,
     UnitOfVolumeFlowRate,
@@ -406,6 +407,28 @@ async def async_setup_entry(
         for description in SENSORS
         if description.exists_fn(coordinator.data)
     )
+
+    if coordinator.data.is_softliq_se():
+        add_entities([GruenbeckCloudWaterTemperatureSensor(coordinator)])
+
+
+class GruenbeckCloudWaterTemperatureSensor(GruenbeckCloudEntity, SensorEntity):
+    """Report the water temperature of an SE device."""
+
+    _attr_translation_key = "water_temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
+        """Initialize the temperature sensor."""
+        super().__init__(coordinator=coordinator)
+        self._attr_unique_id = f"{coordinator.data.serial_number}_water_temperature"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the latest water temperature."""
+        return self.coordinator.water_temperature
 
 
 class GruenbeckCloudSensorEntity(GruenbeckCloudEntity, SensorEntity):
