@@ -136,19 +136,19 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WATER,
         value_fn=lambda device: daily_usage_value(device.water, days_ago=0),
     ),
-    # Salt usage yesterday [kg] — API returns integer daily values
+    # Salt usage yesterday [g] — API returns integer daily values
     GruenbeckCloudEntityDescription(
         key="salt_consumption_yesterday",
         translation_key="salt_consumption_yesterday",
-        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         value_fn=lambda device: daily_usage_value(device.salt, days_ago=1),
     ),
-    # Salt usage today [kg]
+    # Salt usage today [g]
     GruenbeckCloudEntityDescription(
         key="salt_consumption_today",
         translation_key="salt_consumption_today",
-        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         value_fn=lambda device: daily_usage_value(device.salt, days_ago=0),
     ),
@@ -176,11 +176,11 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         # device_class=SensorDeviceClass.DURATION,
         value_fn=lambda device: device.realtime.salt_range,
     ),
-    # Salt consumption [kg]
+    # Salt consumption [g]
     GruenbeckCloudEntityDescription(
         key="salt_consumption",
         translation_key="salt_consumption",
-        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         # TOTAL_INCREASING and WEIGHT is not possible
         state_class=SensorStateClass.MEASUREMENT,
