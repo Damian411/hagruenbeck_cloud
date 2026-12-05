@@ -2,6 +2,7 @@
   "domain": "gruenbeck_cloud",
   "name": "Grünbeck Cloud",
   "codeowners": ["@p0l0"],
+  "categories": ["water.water_treatment"],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/p0l0/hagruenbeck_cloud",
