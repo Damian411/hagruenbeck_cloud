@@ -4,9 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import logging
-from typing import Any
+from typing import Any, cast
 
-from pygruenbeck_cloud.models import Device
+from dataclasses_json import DataClassJsonMixin
+from pygruenbeck_cloud.models import Device, DeviceError
 
 from homeassistant import config_entries
 from homeassistant.components.binary_sensor import (
@@ -25,6 +26,11 @@ from .models import GruenbeckCloudEntity
 _LOGGER = logging.getLogger(__name__)
 
 
+def _error_attributes(error: DeviceError) -> dict[str, Any]:
+    """Serialize with the mixin supplied by DeviceError's dataclass_json decorator."""
+    return cast(DataClassJsonMixin, error).to_dict()
+
+
 @dataclass(frozen=True, kw_only=True)
 class GruenbeckCloudEntityDescription(BinarySensorEntityDescription):
     """Describes a Grünbeck Cloud entity."""
@@ -41,9 +47,7 @@ BINARY_SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda device: device.has_error,
         extra_attr_fn=lambda device: {
-            "errors": [error.to_dict() for error in device.errors]  # type: ignore[union-attr]  # noqa: E501
-            if device.errors is not None
-            else []
+            "errors": [_error_attributes(error) for error in device.errors or []]
         },
     ),
     GruenbeckCloudEntityDescription(
@@ -53,7 +57,7 @@ BINARY_SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         value_fn=has_unresolved_warning,
         extra_attr_fn=lambda device: {
             "warnings": [
-                error.to_dict()
+                _error_attributes(error)
                 for error in unresolved_errors(device)
                 if error.type == "warning"
             ]

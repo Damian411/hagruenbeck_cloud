@@ -73,7 +73,9 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
                         {"date": entry.date.isoformat(), "value": entry.value}
                         for entry in entries
                     ]
-        if endpoint == API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS and isinstance(data, list):
+        if endpoint == API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS and isinstance(
+            data, list
+        ):
             for entry in data:
                 if isinstance(entry, dict):
                     entry.pop("limeRetained", None)
@@ -150,7 +152,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
         try:
             await old_api.disconnect()
-        except Exception:  # noqa: BLE001
+        except (ClientError, OSError, PyGruenbeckCloudError, RuntimeError):
             _LOGGER.debug("Disconnect during websocket reset failed", exc_info=True)
 
         if recreate_client:
@@ -163,7 +165,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 if session is not None and not session.closed:
                     try:
                         await session.close()
-                    except Exception:  # noqa: BLE001
+                    except (ClientError, OSError, RuntimeError):
                         _LOGGER.debug("Closing old API session failed", exc_info=True)
 
             # Recreate client: library disconnect() no-ops when the socket is already
@@ -419,7 +421,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
             if device.is_softliq_se():
                 try:
-                    self.water_temperature = await self.api.get_water_temperature(device)
+                    self.water_temperature = await self.api.get_water_temperature(
+                        device
+                    )
                 except (
                     ClientError,
                     PyGruenbeckCloudError,

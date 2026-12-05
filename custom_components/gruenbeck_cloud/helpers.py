@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from homeassistant.util import dt as dt_util
 from pygruenbeck_cloud.models import DailyUsageEntry, Device, DeviceError
+
+from homeassistant.util import dt as dt_util
 
 from .const import ERROR_CODE_SALT_SUPPLY_LOW
 
