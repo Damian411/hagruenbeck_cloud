@@ -1,8 +1,10 @@
 """Coordinator for Grünbeck Cloud integration."""
 from __future__ import annotations
 
+from datetime import date
 import logging
 import math
+from time import monotonic
 from typing import Any
 
 from aiohttp import ClientError
@@ -31,6 +33,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_DEVICE_ID,
@@ -44,6 +47,8 @@ from .const import (
 from .helpers import alert_key, unresolved_errors
 
 _LOGGER = logging.getLogger(__name__)
+_PARAMETER_REFRESH_SECONDS = 30 * 60
+_HISTORY_REFRESH_SECONDS = 60 * 60
 
 
 class _GruenbeckCloudApi(PyGruenbeckCloud):
@@ -89,6 +94,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self.config_entry = config_entry
         self.api = self._create_api()
         self.water_temperature: float | None = None
+        self._next_parameter_refresh = 0.0
+        self._next_history_refresh = 0.0
+        self._history_date: date | None = None
         self._device_id = config_entry.data[CONF_DEVICE_ID]
 
         self.unsub: CALLBACK_TYPE | None = None
@@ -311,6 +319,26 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         )
         self.async_update_listeners()
 
+    async def _refresh_measurement_history(self, now: float, today: date) -> None:
+        """Refresh daily history on its own schedule."""
+        self._history_date = today
+        self._next_history_refresh = now + _HISTORY_REFRESH_SECONDS
+        for fetch_measurements in (
+            self.api.get_device_water_measurements,
+            self.api.get_device_salt_measurements,
+        ):
+            try:
+                await fetch_measurements()
+            except (
+                PyGruenbeckCloudError,
+                PyGruenbeckCloudResponseStatusError,
+                ClientError,
+                TimeoutError,
+                ValidationError,
+            ) as err:
+                self._next_history_refresh = now + UPDATE_INTERVAL.total_seconds()
+                self.logger.debug("Daily measurements unavailable: %s", err)
+
     async def _async_update_data(self) -> Device:
         """Update regularly data from API."""
         self.logger.debug(
@@ -321,8 +349,12 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         try:
             if not self.api.device:
                 await self.api.set_device_from_id(self._device_id)
-            await self.api.get_device_infos()
-            device = await self.api.get_device_infos_parameters()
+            device = await self.api.get_device_infos()
+            now = monotonic()
+            today = dt_util.now().date()
+            if now >= self._next_parameter_refresh:
+                device = await self.api.get_device_infos_parameters()
+                self._next_parameter_refresh = now + _PARAMETER_REFRESH_SECONDS
             self._process_device_alerts(device)
 
             if device.is_softliq_se():
@@ -337,19 +369,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     self.water_temperature = None
                     self.logger.debug("Water temperature unavailable: %s", err)
 
-            for fetch_measurements in (
-                self.api.get_device_water_measurements,
-                self.api.get_device_salt_measurements,
-            ):
-                try:
-                    device = await fetch_measurements()
-                except (
-                    PyGruenbeckCloudError,
-                    PyGruenbeckCloudResponseStatusError,
-                    TimeoutError,
-                    ValidationError,
-                ) as err:
-                    self.logger.debug("Daily measurements unavailable: %s", err)
+            if now >= self._next_history_refresh or today != self._history_date:
+                await self._refresh_measurement_history(now, today)
 
             # Start listening to websocket at first time / after reset
             if not self.api.connected and not self.unsub:
