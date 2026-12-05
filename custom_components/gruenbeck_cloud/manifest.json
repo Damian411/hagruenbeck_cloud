@@ -1,6 +1,7 @@
 {
   "domain": "gruenbeck_cloud",
   "name": "Grünbeck Cloud",
+  "categories": ["water.water_treatment"],
   "codeowners": ["@p0l0"],
   "config_flow": true,
   "dependencies": [],
