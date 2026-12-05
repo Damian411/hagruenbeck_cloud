@@ -14,6 +14,7 @@ from pygruenbeck_cloud.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
     PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
     PyGruenbeckCloudResponseStatusError,
     PyGruenbeckCloudUpdateParameterError,
 )
@@ -53,9 +54,18 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
         self, device: Device, endpoint: str = ""
     ) -> Any:
         data = await super()._get_device_infos_request(device, endpoint)
-        if endpoint == "" and device.is_softliq_se() and isinstance(data, dict):
-            if data.get("startUp") == "":
-                return {**data, "startUp": None}
+        if endpoint == "" and isinstance(data, dict):
+            data = data.copy()
+            if device.is_softliq_se() and data.get("startUp") == "":
+                data["startUp"] = None
+            # The library merges these details with the previous device. Its
+            # history decoder expects dictionaries, including for cached rows.
+            for field, entries in (("water", device.water), ("salt", device.salt)):
+                if field not in data and entries is not None:
+                    data[field] = [
+                        {"date": entry.date.isoformat(), "value": entry.value}
+                        for entry in entries
+                    ]
         if endpoint == API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS and isinstance(data, list):
             for entry in data:
                 if isinstance(entry, dict):
@@ -214,7 +224,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     await self.api.listen(callback=self.async_set_updated_data)
                 except (
                     ClientError,
+                    PyGruenbeckCloudConnectionClosedError,
+                    PyGruenbeckCloudConnectionError,
                     PyGruenbeckCloudError,
+                    PyGruenbeckCloudResponseError,
                     PyGruenbeckCloudResponseStatusError,
                     TimeoutError,
                 ) as err:
