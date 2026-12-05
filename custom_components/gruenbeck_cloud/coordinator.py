@@ -293,6 +293,19 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             device = await self.api.get_device_infos_parameters()
             self._process_device_alerts(device)
 
+            for fetch_measurements in (
+                self.api.get_device_water_measurements,
+                self.api.get_device_salt_measurements,
+            ):
+                try:
+                    device = await fetch_measurements()
+                except (
+                    PyGruenbeckCloudError,
+                    PyGruenbeckCloudResponseStatusError,
+                    TimeoutError,
+                ) as err:
+                    self.logger.debug("Daily measurements unavailable: %s", err)
+
             # Start listening to websocket at first time / after reset
             if not self.api.connected and not self.unsub:
                 self._listen_websocket()
