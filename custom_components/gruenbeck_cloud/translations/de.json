@@ -223,6 +223,9 @@
       }
     },
     "switch": {
+      "alarm_notifications": {
+        "name": "Alarmbenachrichtigungen"
+      },
       "dlst": {
         "name": "Sommerzeitregelung"
       },
