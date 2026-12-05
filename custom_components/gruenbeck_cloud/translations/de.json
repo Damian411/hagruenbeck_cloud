@@ -99,6 +99,12 @@
     "binary_sensor": {
       "has_error": {
         "name": "Fehler"
+      },
+      "has_warning": {
+        "name": "Warnung"
+      },
+      "salt_supply_low": {
+        "name": "Salzvorrat gering"
       }
     },
     "text": {
@@ -418,6 +424,18 @@
       },
       "remaining_amount_of_water": {
         "name": "Adsorber Restwassermenge"
+      }
+    },
+    "event": {
+      "device_alert": {
+        "name": "Gerätealarm",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "device_alert": "Gerätealarm"
+            }
+          }
+        }
       }
     }
   }
