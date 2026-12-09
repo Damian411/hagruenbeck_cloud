@@ -210,15 +210,15 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             )
             return
 
-        message = "\\n\\n".join(
-            f"**{alert.error_code} · {alert.message}**\\n\\n{alert.description}"
+        message = "\n\n".join(
+            f"**{alert.message} (Code {alert.error_code})**\n\n{alert.description}"
             for alert in sorted(alerts, key=alert_key)
         )
         if message != self._alarm_notification_message:
             persistent_notification.async_create(
                 self.hass,
                 message,
-                title=f"Grünbeck Cloud · {device.name}",
+                title=device.name,
                 notification_id=self._alarm_notification_id,
             )
             self._alarm_notification_message = message
