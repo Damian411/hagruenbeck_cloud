@@ -17,11 +17,25 @@ jobs:
       - name: "Checkout the repository"
         uses: "actions/checkout@v4.2.2"
 
-      - name: "Adjust version number"
+      - name: "Verify manifest version"
         shell: "bash"
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name }}
         run: |
-          yq -i -o json '.version="${{ github.event.release.tag_name }}"' \
-            "${{ github.workspace }}/custom_components/gruenbeck_cloud/manifest.json"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("custom_components/gruenbeck_cloud/manifest.json")
+          version = json.loads(path.read_text(encoding="utf-8"))["version"]
+          expected = os.environ["RELEASE_VERSION"]
+          if version != expected:
+              raise SystemExit(
+                  f"Manifest version {version} does not match release tag {expected}."
+              )
+          print(f"Manifest version verified: {version}")
+          PY
 
       - name: "ZIP the integration directory"
         shell: "bash"
