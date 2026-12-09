@@ -3,245 +3,34 @@ name: "Release"
 on:
   release:
     types:
-      - published
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Release version (X.Y.Z)"
-        required: true
-        type: string
-      mode:
-        description: "Prepare the version branch or publish the release"
-        required: true
-        type: choice
-        options:
-          - prepare
-          - publish
-        default: prepare
-      dry_run:
-        description: "Test only (no remote changes)"
-        type: boolean
-        default: true
-      include_zip:
-        description: "Attach ZIP for manual installation"
-        type: boolean
-        default: true
-      prerelease:
-        description: "Publish as pre-release"
-        type: boolean
-        default: false
+      - "published"
 
 permissions: {}
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   release:
-    name: "Build and publish release"
-    runs-on: ubuntu-latest
+    name: "Release"
+    runs-on: "ubuntu-latest"
     permissions:
       contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
-      MODE: ${{ inputs.mode }}
-      DRY_RUN: ${{ inputs.dry_run }}
-      INCLUDE_ZIP: ${{ github.event_name == 'release' || inputs.include_zip }}
-      PRERELEASE: ${{ inputs.prerelease }}
-      MANIFEST: custom_components/gruenbeck_cloud/manifest.json
     steps:
-      - name: "Checkout repository"
-        uses: actions/checkout@v6.0.0
+      - name: "Checkout the repository"
+        uses: "actions/checkout@v4.2.2"
+
+      - name: "Adjust version number"
+        shell: "bash"
+        run: |
+          yq -i -o json '.version="${{ github.event.release.tag_name }}"' \
+            "${{ github.workspace }}/custom_components/gruenbeck_cloud/manifest.json"
+
+      - name: "ZIP the integration directory"
+        shell: "bash"
+        run: |
+          cp "${{ github.workspace }}/LICENSE" "${{ github.workspace }}/custom_components/gruenbeck_cloud/LICENSE"
+          cd "${{ github.workspace }}/custom_components/gruenbeck_cloud"
+          zip hagruenbeck_cloud.zip -r ./
+
+      - name: "Upload the ZIP file to the release"
+        uses: softprops/action-gh-release@v2.3.2
         with:
-          fetch-depth: 0
-
-      - name: "Validate request"
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Version must be X.Y.Z without leading zeros."
-            exit 1
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-              echo "::error::Select main when starting this workflow."
-              exit 1
-            fi
-            if [[ "$MODE" != "prepare" && "$MODE" != "publish" ]]; then
-              echo "::error::Unknown release mode."
-              exit 1
-            fi
-            if git show-ref --verify --quiet "refs/tags/$VERSION"; then
-              echo "::error::Tag $VERSION already exists. Never overwrite release tags."
-              exit 1
-            fi
-          fi
-
-      - name: "Prepare or verify manifest version"
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          path = Path(os.environ["MANIFEST"])
-          version = os.environ["VERSION"]
-          manifest = json.loads(path.read_text(encoding="utf-8"))
-          prepare = (os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
-                     and os.environ["MODE"] == "prepare")
-          if prepare:
-              if manifest["version"] != version:
-                  manifest["version"] = version
-                  path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False)
-                                  + "\n", encoding="utf-8")
-          elif manifest["version"] != version:
-              raise SystemExit("Manifest version does not match the release tag. "
-                               "Prepare and merge the version change first.")
-          print(f"Manifest version: {version}")
-          PY
-
-      - name: "Validate integration files"
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import ast
-          import json
-          from pathlib import Path
-
-          root = Path("custom_components/gruenbeck_cloud")
-          for path in root.rglob("*.py"):
-              ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-          for path in root.rglob("*.json"):
-              json.loads(path.read_text(encoding="utf-8"))
-          json.loads(Path("hacs.json").read_text(encoding="utf-8"))
-          print("Python and JSON syntax OK.")
-          PY
-
-      - name: "Build and validate optional ZIP"
-        if: env.INCLUDE_ZIP == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
-
-          root = Path("custom_components/gruenbeck_cloud")
-          target = Path(os.environ["RUNNER_TEMP"]) / "hagruenbeck_cloud.zip"
-          with ZipFile(target, "w", ZIP_DEFLATED) as archive:
-              for path in sorted(root.rglob("*")):
-                  relative = path.relative_to(root)
-                  if (path.is_file() and not path.is_symlink()
-                          and not any(part.startswith(".") or part == "__pycache__"
-                                      for part in relative.parts)
-                          and path.suffix not in {".pyc", ".zip"}
-                          and relative.as_posix() != "LICENSE"):
-                      archive.write(path, relative.as_posix())
-              archive.write("LICENSE", "LICENSE")
-          with ZipFile(target) as archive:
-              if archive.testzip() is not None:
-                  raise SystemExit("Corrupt ZIP archive")
-              required = {"manifest.json", "__init__.py", "LICENSE"}
-              if not required.issubset(archive.namelist()):
-                  raise SystemExit("Missing required ZIP files")
-              manifest = json.loads(archive.read("manifest.json"))
-              if manifest["version"] != os.environ["VERSION"]:
-                  raise SystemExit("ZIP manifest version mismatch")
-          print(f"Validated {target}")
-          PY
-
-      - name: "Check CI for the exact release commit"
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
-        shell: bash
-        run: |
-          set -euo pipefail
-          for workflow in lint.yaml validate.yaml; do
-            result=$(gh api --method GET \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" \
-              -f head_sha="$GITHUB_SHA" -f event=push -f branch=main \
-              --jq '.workflow_runs | max_by(.run_number) | .conclusion // "missing"')
-            if [[ "$result" != "success" ]]; then
-              echo "::error::$workflow has no successful latest push run for $GITHUB_SHA ($result)."
-              exit 1
-            fi
-          done
-
-      - name: "Report dry run"
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        shell: bash
-        run: |
-          echo "Dry run completed for $VERSION ($MODE); no remote changes made." \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: "Create version branch"
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'prepare' && !inputs.dry_run
-        shell: bash
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- "$MANIFEST"; then
-            echo "Manifest already has version $VERSION; use publish mode." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          branch="release/$VERSION"
-          # Create a new branch only. Never push to main or overwrite a branch.
-          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
-            echo "::error::Branch $branch already exists. Review the existing branch."
-            exit 1
-          else
-            status=$?
-            [[ "$status" == 2 ]] || exit "$status"
-          fi
-          git switch -c "$branch"
-          git -c user.name='github-actions[bot]' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m "Prepare release $VERSION" -- "$MANIFEST"
-          git push origin "HEAD:refs/heads/$branch"
-          echo "[Open pull request for $VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: "Publish release"
-        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' && !inputs.dry_run
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Refuse stale workflow runs; publish the exact checked and tested commit.
-          main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
-            echo "::error::main changed during this run. Start a new run."
-            exit 1
-          fi
-          args=()
-          if [[ "$INCLUDE_ZIP" == "true" ]]; then
-            args+=("$RUNNER_TEMP/hagruenbeck_cloud.zip")
-          fi
-          if [[ "$PRERELEASE" == "true" ]]; then
-            args+=(--prerelease)
-          fi
-          # Creating the ref explicitly fails if the tag already exists.
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" >/dev/null
-          gh release create "$VERSION" "${args[@]}" \
-            --verify-tag --title "$VERSION" --generate-notes
-          echo "[Published $VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$VERSION)" \
-            >> "$GITHUB_STEP_SUMMARY"
-
-      - name: "Attach ZIP to manually published release"
-        if: github.event_name == 'release'
-        shell: bash
-        run: |
-          set -euo pipefail
-          assets=$(gh release view "$VERSION" --json assets --jq '.assets[].name')
-          if grep -Fxq 'hagruenbeck_cloud.zip' <<< "$assets"; then
-            echo "ZIP already attached; leaving it unchanged."
-          else
-            gh release upload "$VERSION" "$RUNNER_TEMP/hagruenbeck_cloud.zip"
-          fi
+          files: ${{ github.workspace }}/custom_components/gruenbeck_cloud/hagruenbeck_cloud.zip
