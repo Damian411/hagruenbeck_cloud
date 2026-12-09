@@ -172,6 +172,15 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 
 To check the fork for a new release, use **Update information** in the HACS repository menu.
 
+## Creating a release (maintainers)
+
+1. Update only the `version` field in `custom_components/gruenbeck_cloud/manifest.json` to the intended release version (e.g. `1.1.1`). Include the change in the final development pull request or commit it according to the repository rules.
+2. Ensure the version change is on `main` and the Lint and Validate checks have passed.
+3. Create a GitHub release manually with a new tag exactly matching the manifest version, targeting the checked commit on `main`.
+4. Publish the release and verify that the Release workflow attaches `hagruenbeck_cloud.zip`.
+
+HACS installs the tagged repository files; the ZIP is optional for manual installation. The workflow checks the manifest version against the tag without rewriting the manifest. A mismatch fails the workflow but does not undo an already published release.
+
 # Configuration
 
 1. Open **Settings → Devices & services → Add integration** in Home Assistant.
