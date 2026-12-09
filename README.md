@@ -172,6 +172,21 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 
 To check the fork for a new release, use **Update information** in the HACS repository menu.
 
+## Creating a release (maintainers)
+
+The Release workflow supports GitHub Mobile and GitHub.com. HACS continues to install from the tagged repository files; the optional `hagruenbeck_cloud.zip` is for manual installation only.
+
+1. Merge the reviewed code changes into `main`. Open **Actions → Release → Run workflow**, select `main`, enter an unused `X.Y.Z` version, and select `prepare` with **Test only (no remote changes)** enabled.
+2. If the test passes, repeat `prepare` with the test option disabled. The workflow creates `release/X.Y.Z` containing the manifest version change and provides a pull request link in its run summary. If the version is already set, no branch is needed.
+3. Open the pull request against `main` yourself, review it, and merge it after the required checks and approvals. Do not bypass branch protection. The workflow does not push directly to `main` or create pull requests with the Actions token.
+4. Check that the **Lint** and **Validate** push workflows pass for the new `main` commit. Run **Release** from `main` with the same version, `publish` mode and the test option enabled. Choose whether to attach the optional ZIP and mark the release as a pre-release.
+5. Repeat `publish` with the test option disabled. The workflow checks the manifest and CI results again, creates a tag for the tested commit, and publishes the release with generated release notes and the optional ZIP.
+6. Check the release and refresh HACS. The source manifest and release tag now have the same version, even without the optional ZIP.
+
+Dry runs never push branches, create tags or publish releases. The workflow needs `contents: write` and `actions: read` for its built-in token, but no additional secret or permission to create pull requests. Repository rules must permit the version branch and release tag; the workflow never bypasses them.
+
+Existing version branches and tags are not overwritten. If tag creation succeeds but publication fails, inspect the tag and any draft release on GitHub before completing the release manually or removing an unused tag; do not move a published tag. A manual release via GitHub.com remains possible: first merge the matching manifest version and verify CI, then tag that commit. The published-release trigger attempts to attach a ZIP if missing; for immutable releases attach it before publication. This trigger cannot prevent a manually published mismatched release.
+
 # Configuration
 
 1. Open **Settings → Devices & services → Add integration** in Home Assistant.
