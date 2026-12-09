@@ -174,12 +174,11 @@ To check the fork for a new release, use **Update information** in the HACS repo
 
 ## Creating a release (maintainers)
 
-1. Update only the `version` field in `custom_components/gruenbeck_cloud/manifest.json` to the intended release version (e.g. `1.1.1`). Include the change in the final development pull request or commit it according to the repository rules.
-2. Ensure the version change is on `main` and the Lint and Validate checks have passed.
-3. Create a GitHub release manually with a new tag exactly matching the manifest version, targeting the checked commit on `main`.
-4. Publish the release and verify that the Release workflow attaches `hagruenbeck_cloud.zip`.
+1. Merge the reviewed changes into `main` and ensure Lint and Validate pass.
+2. Create and publish a GitHub release manually with an unused numeric `X.Y.Z` tag (e.g. `1.1.1`), targeting the checked commit.
+3. Wait for the Release workflow to attach `hagruenbeck_cloud.zip` before installing or updating through HACS.
 
-HACS installs the tagged repository files; the ZIP is optional for manual installation. The workflow checks the manifest version against the tag without rewriting the manifest. A mismatch fails the workflow but does not undo an already published release.
+The workflow sets the manifest version in the ZIP to the release tag without changing the repository source. HACS installs released versions from this ZIP; the default branch remains a source installation. Older releases need a matching ZIP asset if HACS selects ZIP installation. Keep existing tags and assets intact. If the upload fails, inspect the workflow before installing the release. Do not enable immutable releases with this post-publication upload process.
 
 # Configuration
 
