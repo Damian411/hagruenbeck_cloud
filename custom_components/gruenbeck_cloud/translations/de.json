@@ -224,7 +224,7 @@
     },
     "switch": {
       "alarm_notifications": {
-        "name": "Alarmbenachrichtigungen"
+        "name": "Alarmbenachrichtigungen in Home Assistant"
       },
       "dlst": {
         "name": "Sommerzeitregelung"

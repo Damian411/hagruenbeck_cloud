@@ -184,7 +184,7 @@ If Home Assistant requests reauthentication, enter the new credentials in the re
 
 The `device_alert` entity and the `gruenbeck_cloud_device_alert` event report newly detected unresolved warnings and errors. The event entity is unknown until it receives an alert. Alerts already open at startup are recorded as the initial state, so they do not fire a new event on every reload.
 
-Enable **Alarm notifications** on the device page to show one persistent Home Assistant notification with all current open warnings and errors. The next successful device refresh can also show alerts that were already open when the switch was turned on. The notification is updated as the alert list changes and dismissed when the last alert clears or the switch is turned off. A failed device read leaves the existing notification visible.
+Enable **Alarm notifications in Home Assistant** on the device page to show one persistent Home Assistant notification with all current open warnings and errors. The next successful device refresh can also show alerts that were already open when the switch was turned on. The notification is updated as the alert list changes and dismissed when the last alert clears or the switch is turned off. A failed device read leaves the existing notification visible.
 
 ## Data updates
 
