@@ -307,7 +307,7 @@
     },
     "switch": {
       "alarm_notifications": {
-        "name": "Alarm notifications"
+        "name": "Alarm notifications in Home Assistant"
       },
       "buzzer": {
         "name": "Audio signal on error"
