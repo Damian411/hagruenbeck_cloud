@@ -19,18 +19,43 @@ jobs:
 
       - name: "Adjust version number"
         shell: "bash"
+        env:
+          RELEASE_VERSION: ${{ github.event.release.tag_name }}
         run: |
-          yq -i -o json '.version="${{ github.event.release.tag_name }}"' \
-            "${{ github.workspace }}/custom_components/gruenbeck_cloud/manifest.json"
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("custom_components/gruenbeck_cloud/manifest.json")
+          version = os.environ["RELEASE_VERSION"]
+          if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+              raise SystemExit("Release tag must be X.Y.Z.")
+          original = path.read_bytes()
+          manifest = json.loads(original)
+          updated, count = re.subn(
+              rb'(?m)^([ \t]*"version"[ \t]*:[ \t]*)"[^"\r\n]*"',
+              lambda match: match.group(1) + json.dumps(version).encode("utf-8"),
+              original,
+          )
+          manifest["version"] = version
+          if count != 1 or json.loads(updated) != manifest:
+              raise SystemExit("Could not safely update manifest version.")
+          path.write_bytes(updated)
+          print(f"ZIP manifest version: {version}")
+          PY
 
       - name: "ZIP the integration directory"
         shell: "bash"
         run: |
           cp "${{ github.workspace }}/LICENSE" "${{ github.workspace }}/custom_components/gruenbeck_cloud/LICENSE"
           cd "${{ github.workspace }}/custom_components/gruenbeck_cloud"
-          zip hagruenbeck_cloud.zip -r ./
+          zip -r "${{ runner.temp }}/hagruenbeck_cloud.zip" ./
+          unzip -t "${{ runner.temp }}/hagruenbeck_cloud.zip"
 
       - name: "Upload the ZIP file to the release"
         uses: softprops/action-gh-release@v2.3.2
         with:
-          files: ${{ github.workspace }}/custom_components/gruenbeck_cloud/hagruenbeck_cloud.zip
+          files: ${{ runner.temp }}/hagruenbeck_cloud.zip
+          fail_on_unmatched_files: true
