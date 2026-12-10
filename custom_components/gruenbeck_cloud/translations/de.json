@@ -30,16 +30,13 @@
     }
   },
   "options": {
-    "abort": {
-      "se_only": "Der experimentelle HTTP-Modus ist nur für softliQ:SE verfügbar."
-    },
     "step": {
       "init": {
-        "title": "Kommunikation der softliQ:SE",
-        "description": "Experimentell: Keine dauerhafte Echtzeitsitzung. Alarme und Messwerte werden im gewählten Intervall abgefragt. Die Wassertemperatur bleibt unbekannt. Ohne aktivierten Testmodus gelten die bisherigen Intervalle.",
+        "title": "Grünbeck-Kommunikation",
+        "description": "Der Standardabruf beträgt 6 Minuten mit WebSocket oder 15 Minuten im HTTP-only-Modus (Auswahl default). HTTP-only ist experimentell; je nach Modell können Messwerte fehlen. Keine dauerhafte Echtzeitsitzung; die Wassertemperatur bleibt unbekannt.",
         "data": {
-          "se_http_only": "Experimentellen HTTP-only-Modus aktivieren",
-          "se_poll_minutes": "Abrufintervall im HTTP-only-Modus (Minuten)"
+          "http_only": "Experimentellen HTTP-only-Modus aktivieren",
+          "poll_minutes": "Abrufintervall (Minuten; default = Standard)"
         }
       }
     }
