@@ -1,7 +1,7 @@
 """Coordinator for Grünbeck Cloud integration."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 import logging
 import math
 from time import monotonic
@@ -40,27 +40,26 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
-    CONF_SE_HTTP_ONLY,
-    CONF_SE_POLL_MINUTES,
-    DEFAULT_SE_POLL_MINUTES,
+    CONF_HTTP_ONLY,
+    CONF_POLL_MINUTES,
     DOMAIN,
     EVENT_DEVICE_ALERT,
-    SE_POLL_MINUTES,
     SERVICE_PARAM_PARAMETER,
     SERVICE_PARAM_VALUE,
-    UPDATE_INTERVAL,
     UPDATE_INTERVAL_RETRY,
-    supports_se_http_only,
+    resolve_poll_minutes,
 )
 from .helpers import alert_key, unresolved_errors
 
 _LOGGER = logging.getLogger(__name__)
 _PARAMETER_REFRESH_SECONDS = 30 * 60
 _HISTORY_REFRESH_SECONDS = 60 * 60
-_SE_PARAMETER_REFRESH_SECONDS = 60 * 60
-# Verified keys in SE /update responses; preserve raw units for this experiment.
-_SE_REALTIME_KEYS = (
+_HTTP_PARAMETER_REFRESH_SECONDS = 60 * 60
+# Numeric fields defined by DeviceRealtimeInfo in pygruenbeck_cloud 1.3.3.
+# Availability and units remain device-dependent.
+_REALTIME_NUMERIC_KEYS = (
     "mcountwater1",
+    "mcountwater2",
     "mcountreg",
     "mflow1",
     "mflow2",
@@ -69,28 +68,51 @@ _SE_REALTIME_KEYS = (
     "mresidcap1",
     "mresidcap2",
     "msaltusage",
+    "msaltrange",
+    "mmaint",
+    "mremregstep",
     "mregstatus",
     "mcountwatertank",
     "mcapacity",
+    "mlifeadsorb",
+    "mhardsoftw",
+    "mflowmax",
+    "mflowmax1reg2",
+    "mflowmax2reg1",
+    "mflowreg1",
     "mflowreg2",
     "mflowblend",
     "mreswatadmod",
+    "mstep1",
+    "mstep2",
+    "mcurrent",
 )
 
 
-def _se_realtime_from_update(data: Any) -> DeviceRealtimeInfo:
-    """Decode only observed numeric fields; do not carry over stale values."""
+def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
+    """Decode a fresh sample of known fields, without guessing missing data."""
     if not isinstance(data, dict):
         return DeviceRealtimeInfo()
     values = {
         key: value
-        for key in _SE_REALTIME_KEYS
+        for key in _REALTIME_NUMERIC_KEYS
         if (value := data.get(key)) is not None
         and not isinstance(value, bool)
         and isinstance(value, (int, float))
-        and math.isfinite(value)
+        and (isinstance(value, int) or math.isfinite(value))
     }
-    return DeviceRealtimeInfo.from_dict(values)  # type: ignore[attr-defined]
+    realtime = DeviceRealtimeInfo.from_dict(values)  # type: ignore[attr-defined]
+    for key, attribute in (
+        ("mendreg1", "last_regeneration_exchanger"),
+        ("mendreg2", "last_regeneration_exchanger_2"),
+    ):
+        value = data.get(key)
+        if isinstance(value, str):
+            try:
+                setattr(realtime, attribute, time.fromisoformat(value))
+            except ValueError:
+                continue
+    return realtime
 
 
 class _GruenbeckCloudApi(PyGruenbeckCloud):
@@ -120,9 +142,9 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
                     entry.pop("limeRetained", None)
         return data
 
-    async def get_se_realtime(self, device: Device) -> DeviceRealtimeInfo:
-        """Read SE measurements without starting a realtime session."""
-        return _se_realtime_from_update(
+    async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
+        """Read device measurements without starting a realtime session."""
+        return _realtime_from_update(
             await self._get_device_infos_request(device, "update")
         )
 
@@ -152,20 +174,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         """Initialize Coordinator."""
         self.config_entry = config_entry
         self._device_id = config_entry.data[CONF_DEVICE_ID]
-        self.http_only = supports_se_http_only(self._device_id) and bool(
-            config_entry.options.get(CONF_SE_HTTP_ONLY, False)
+        self.http_only = bool(config_entry.options.get(CONF_HTTP_ONLY, False))
+        minutes = resolve_poll_minutes(
+            config_entry.options.get(CONF_POLL_MINUTES), http_only=self.http_only
         )
-        configured_minutes = str(
-            config_entry.options.get(CONF_SE_POLL_MINUTES, DEFAULT_SE_POLL_MINUTES)
-        )
-        minutes = (
-            int(configured_minutes)
-            if configured_minutes in {str(value) for value in SE_POLL_MINUTES}
-            else DEFAULT_SE_POLL_MINUTES
-        )
-        self._poll_interval = (
-            timedelta(minutes=minutes) if self.http_only else UPDATE_INTERVAL
-        )
+        self._poll_interval = timedelta(minutes=minutes)
         self.api = self._create_api()
         self.water_temperature: float | None = None
         self._next_parameter_refresh = 0.0
@@ -441,7 +454,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         """Manually update data from WebSocket, avoid stopping refresh interval."""
         self.data = data
         self.last_update_success = True
-        self.update_interval = UPDATE_INTERVAL
+        self.update_interval = self._poll_interval
         self._process_device_alerts(data)
 
         self.logger.debug(
@@ -473,10 +486,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     type(err).__name__ if self.http_only else err,
                 )
 
-    async def _refresh_se_realtime(self, device: Device) -> None:
-        """Poll SE measurements without opening a WebSocket or retrying rapidly."""
+    async def _refresh_http_realtime(self, device: Device) -> None:
+        """Poll measurements without opening a WebSocket or retrying rapidly."""
         try:
-            device.realtime = await self.api.get_se_realtime(device)
+            device.realtime = await self.api.get_http_realtime(device)
         except PyGruenbeckCloudMissingAuthTokenError:
             raise
         except (
@@ -489,7 +502,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             ValueError,
         ):
             device.realtime = DeviceRealtimeInfo()
-            self.logger.debug("SE HTTP measurements unavailable")
+            self.logger.debug("HTTP measurements unavailable")
         self.water_temperature = None
 
     async def _async_update_data(self) -> Device:
@@ -503,22 +516,20 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if not self.api.device:
                 await self.api.set_device_from_id(self._device_id)
             device = await self.api.get_device_infos()
-            if self.http_only and not device.is_softliq_se():
-                raise UpdateFailed("HTTP-only polling is supported only for SE devices")
             self._async_sync_alarm_notification(device)
             now = monotonic()
             today = dt_util.now().date()
             if now >= self._next_parameter_refresh:
                 device = await self.api.get_device_infos_parameters()
                 self._next_parameter_refresh = now + (
-                    _SE_PARAMETER_REFRESH_SECONDS
+                    _HTTP_PARAMETER_REFRESH_SECONDS
                     if self.http_only
                     else _PARAMETER_REFRESH_SECONDS
                 )
             self._process_device_alerts(device)
 
             if self.http_only:
-                await self._refresh_se_realtime(device)
+                await self._refresh_http_realtime(device)
             elif device.is_softliq_se():
                 try:
                     self.water_temperature = await self.api.get_water_temperature(
@@ -548,6 +559,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 try:
                     await self.api.enter_sd()
                     await self.api.refresh_sd()
+                    self.update_interval = self._poll_interval
                 except (
                     PyGruenbeckCloudResponseStatusError,
                     PyGruenbeckCloudConnectionError,
@@ -573,14 +585,14 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         ) as err:
             if self.http_only:
                 raise UpdateFailed(
-                    f"SE HTTP polling failed: {type(err).__name__}"
+                    f"HTTP polling failed: {type(err).__name__}"
                 ) from None
             await self._reset_websocket()
             raise UpdateFailed(f"Unable to get data from API: {err}") from err
         except Exception as err:
             if self.http_only:
                 raise UpdateFailed(
-                    f"SE HTTP polling failed: {type(err).__name__}"
+                    f"HTTP polling failed: {type(err).__name__}"
                 ) from None
             await self._reset_websocket()
             raise UpdateFailed(f"Unable to get data from API: {err}") from err
