@@ -30,16 +30,13 @@
     }
   },
   "options": {
-    "abort": {
-      "se_only": "Experimental HTTP-only polling is available only for softliQ:SE devices."
-    },
     "step": {
       "init": {
-        "title": "softliQ:SE communication",
-        "description": "Experimental: No persistent realtime session. Alerts and measurements are polled at the selected interval. Water temperature remains unknown. The existing intervals apply when the experiment is disabled.",
+        "title": "Grünbeck communication",
+        "description": "The default interval is 6 minutes with WebSocket or 15 minutes in HTTP-only mode (select default). HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session; water temperature stays unknown.",
         "data": {
-          "se_http_only": "Enable experimental HTTP-only polling",
-          "se_poll_minutes": "HTTP-only polling interval (minutes)"
+          "http_only": "Enable experimental HTTP-only polling",
+          "poll_minutes": "Polling interval (minutes; default = mode default)"
         }
       }
     }
