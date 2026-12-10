@@ -36,7 +36,6 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 | `sensor.<device_name>_salt_consumption_yesterday` | Salt used yesterday in grams. | :white_check_mark: |
 | `sensor.<device_name>_soft_water_quantity_today` | Soft water usage today in litres. | :white_check_mark: |
 | `sensor.<device_name>_soft_water_quantity_yesterday` | Soft water usage yesterday in litres. | :white_check_mark: |
-| `sensor.<device_name>_water_temperature` | Water temperature reported by softliQ.SE devices in °C. | :no_entry_sign: |
 | `sensor.<device_name>_salt_range` | Estimated days until salt is empty. Some models return a placeholder or a boolean. | :no_entry_sign: |
 | `sensor.<device_name>_soft_water`                           | Sensor showing the configured soft water value                                                                                                               | :white_check_mark: |
 | `sensor.<device_name>_soft_water_quantity`                  | Sensor showing current soft water quantity in liters<br /><br />The `daily_usage` attribute contains the daily soft water history reported by the cloud                 | :white_check_mark: |
@@ -196,15 +195,15 @@ Enable **Alarm notifications in Home Assistant** on the device page to show one 
 
 ## Data updates
 
-In the default HTTP + WebSocket mode, device details and SE water temperature are polled every six minutes. Device parameters are refreshed every 30 minutes. Water and salt history are loaded at startup, about once per hour, and on the first poll after the date changes in Home Assistant's time zone. Daily sensors display an unknown state when the cloud has not reported a value for the requested date.
+In the default HTTP + WebSocket mode, device details are polled every six minutes. Device parameters are refreshed every 30 minutes. Water and salt history are loaded at startup, about once per hour, and on the first poll after the date changes in Home Assistant's time zone. Daily sensors display an unknown state when the cloud has not reported a value for the requested date.
 
-Live values can arrive between polls through the WebSocket. After a socket disconnect, the integration attempts to reconnect and uses the HTTP data while it is available. Some live sensors may remain unknown briefly after startup. On softliQ.SE, an empty commissioning date is shown as unknown.
+Live values can arrive between polls through the WebSocket. After a socket disconnect, the integration attempts to reconnect and uses the HTTP data while it is available. Some live sensors may remain unknown briefly after startup. An empty commissioning date is shown as unknown for all device series.
 
 ### Communication options (all device series)
 
 Open the integration's configuration options to enable experimental HTTP-only polling or retain the existing HTTP + WebSocket mode. Choose 6 (default), 15, 30 or 60 minutes, independently of the communication mode. The selected interval controls regular device polling in both modes. In WebSocket mode the existing reconnect retry interval remains one minute; parameters are polled every 30 minutes. In HTTP-only mode parameters and both daily histories are loaded hourly and on startup. History also refreshes on the first poll after local midnight. Alarm detection can be delayed by up to one polling interval under normal conditions.
 
-HTTP-only never opens a WebSocket or calls realtime enter, refresh or leave. It reads `/update` once per poll and decodes known measurement fields from the library's shared device model. The response has only been observed on softliQ.SE; other models may return fewer or no measurements. Unsupported, missing or invalid fields remain unknown; no automatic WebSocket fallback occurs. The SE temperature entity remains registered but unknown in HTTP-only mode. Sensor units and daily consumption calculations are unchanged. The cloud may still return outdated values; HTTP-only freshness is not guaranteed. Compare the app, the device display and Home Assistant over at least 24 hours. If synchronization fails again, disable the integration. Turning off HTTP-only restores WebSocket communication; select 6 minutes to restore the original polling interval.
+HTTP-only never opens a WebSocket or calls realtime enter, refresh or leave. It reads `/update` once per poll and decodes known measurement fields from the library's shared device model. The response has only been observed on softliQ.SE; other models may return fewer or no measurements. Unsupported, missing or invalid fields remain unknown; no automatic WebSocket fallback occurs. Sensor units and daily consumption calculations are unchanged. The cloud may still return outdated values; HTTP-only freshness is not guaranteed. Compare the app, the device display and Home Assistant over at least 24 hours. If synchronization fails again, disable the integration. Turning off HTTP-only restores WebSocket communication; select 6 minutes to restore the original polling interval.
 
 ## Energy/Water Dashboard
 
@@ -240,7 +239,9 @@ If you have a Grünbeck model with LED Ring, the communication between integrati
 
 # Known Issues
 
-Some SE21 units report implausible water temperatures or a boolean salt-range value. Both sensors are disabled by default. The separate low-salt binary sensor uses the device's alert list.
+The former water temperature sensor has been removed because some devices report implausible values. Its dedicated API request is no longer made. On setup, the integration removes the old entity registration for the configured device, including renamed or disabled entries. Remove or replace references to that entity in dashboards and automations. The integration does not explicitly purge recorder history.
+
+Some SE21 units report a boolean salt-range value. The salt-range sensor is disabled by default. The separate low-salt binary sensor uses the device's alert list.
 
 If you change the operation mode and nothing changes, check if the App shows the message _"The mode of operation will be changed after next regeneration"_ when you try to change the operation mode there. I currently was not able to find out how to identify this state.
 
