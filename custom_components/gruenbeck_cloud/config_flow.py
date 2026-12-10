@@ -21,12 +21,10 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_DEVICE_ID,
-    CONF_SE_HTTP_ONLY,
-    CONF_SE_POLL_MINUTES,
-    DEFAULT_SE_POLL_MINUTES,
+    CONF_HTTP_ONLY,
+    CONF_POLL_MINUTES,
     DOMAIN,
-    SE_POLL_MINUTES,
-    supports_se_http_only,
+    POLL_MINUTES,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -221,7 +219,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class GruenbeckOptionsFlow(config_entries.OptionsFlow):
-    """Configure experimental SE polling without replacing existing options."""
+    """Configure polling for any device series without replacing existing options."""
 
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
         """Keep the entry without assigning the HA config_entry property."""
@@ -230,9 +228,7 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Expose the experiment only for configured SE devices."""
-        if not supports_se_http_only(self._entry.data[CONF_DEVICE_ID]):
-            return self.async_abort(reason="se_only")
+        """Expose communication options for every configured device."""
         if user_input is not None:
             return self.async_create_entry(
                 title="", data={**self._entry.options, **user_input}
@@ -242,17 +238,17 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Required(
-                        CONF_SE_HTTP_ONLY,
-                        default=self._entry.options.get(CONF_SE_HTTP_ONLY, False),
+                        CONF_HTTP_ONLY,
+                        default=self._entry.options.get(CONF_HTTP_ONLY, False),
                     ): bool,
                     vol.Required(
-                        CONF_SE_POLL_MINUTES,
+                        CONF_POLL_MINUTES,
                         default=str(
-                            self._entry.options.get(
-                                CONF_SE_POLL_MINUTES, DEFAULT_SE_POLL_MINUTES
-                            )
+                            self._entry.options.get(CONF_POLL_MINUTES, "default")
                         ),
-                    ): vol.In([str(minutes) for minutes in SE_POLL_MINUTES]),
+                    ): vol.In(
+                        ["default", *[str(minutes) for minutes in POLL_MINUTES]]
+                    ),
                 }
             ),
         )
