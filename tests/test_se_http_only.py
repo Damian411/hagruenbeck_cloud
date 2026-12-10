@@ -7,6 +7,9 @@ import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
+from custom_components.gruenbeck_cloud.sensor import (
+    _async_remove_legacy_temperature_entity,
+)
 
 
 @pytest.mark.parametrize(
@@ -30,6 +33,71 @@ from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 def test_poll_interval(value: object, expected: int) -> None:
     """Use supported intervals and one default independent of mode."""
     assert resolve_poll_minutes(value) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("series", ["softliQ.SE", "softliQ.D"])
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"startup": ""}, {"startup": None}),
+        ({"startUp": ""}, {"startUp": None}),
+        (
+            {"startup": "2025-01-01", "startUp": "2025.01.01"},
+            {"startup": "2025-01-01", "startUp": "2025.01.01"},
+        ),
+        ({}, {}),
+    ],
+)
+async def test_empty_startup_dates(
+    series: str,
+    payload: dict[str, str],
+    expected: dict[str, str | None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Normalize both date keys irrespective of device series."""
+    device = Mock(water=None, salt=None)
+    device.is_softliq_se.return_value = series == "softliQ.SE"
+    original = payload.copy()
+    request = AsyncMock(return_value=payload)
+    monkeypatch.setattr(cloud.PyGruenbeckCloud, "_get_device_infos_request", request)
+    api = cloud._GruenbeckCloudApi(username="test", password="test")
+    assert await api._get_device_infos_request(device) == expected
+    assert payload == original
+    request.assert_awaited_once_with(device, "")
+
+
+@pytest.mark.parametrize(
+    ("entity_id", "owner", "remove"),
+    [
+        (None, None, False),
+        ("sensor.renamed_temperature", None, False),
+        ("sensor.renamed_temperature", "another-entry", False),
+        ("sensor.renamed_temperature", "test-entry", True),
+    ],
+)
+def test_retired_temperature_registry(
+    entity_id: str | None,
+    owner: str | None,
+    remove: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Remove a renamed legacy sensor only if it belongs to this entry."""
+    registry = Mock()
+    registry.async_get_entity_id.return_value = entity_id
+    registry.async_get.return_value = Mock(config_entry_id=owner) if owner else None
+    monkeypatch.setattr(
+        "custom_components.gruenbeck_cloud.sensor.er.async_get",
+        Mock(return_value=registry),
+    )
+    _async_remove_legacy_temperature_entity(Mock(), Mock(entry_id="test-entry"), "serial")
+    registry.async_get_entity_id.assert_called_once_with(
+        "sensor", "gruenbeck_cloud", "serial_water_temperature"
+    )
+    if remove:
+        registry.async_remove.assert_called_once_with(entity_id)
+    else:
+        registry.async_remove.assert_not_called()
 
 
 def test_other_device_measurements() -> None:
@@ -85,7 +153,7 @@ def test_missing_or_invalid_measurements() -> None:
 
 @pytest.mark.asyncio
 async def test_single_update_request() -> None:
-    """Use exactly one SE update request and no temperature or push request."""
+    """Use exactly one HTTP update request for measurements."""
     device = Mock()
     api = Mock()
     api._get_device_infos_request = AsyncMock(return_value={"mresidcap1": 38})
@@ -149,34 +217,28 @@ async def test_poll_paths(
     if http_only:
         assert result.realtime.remaining_capacity_percentage == 38
         api.get_http_realtime.assert_awaited_once_with(device)
-        api.get_water_temperature.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
         api.leave_sd.assert_not_awaited()
         api.connect.assert_not_awaited()
         coordinator._listen_websocket.assert_not_called()
-        assert coordinator.water_temperature is None
     else:
-        if series == "softliQ.SE":
-            api.get_water_temperature.assert_awaited_once_with(device)
-        else:
-            api.get_water_temperature.assert_not_awaited()
         assert coordinator.update_interval == timedelta(minutes=30)
         api.enter_sd.assert_awaited_once()
         api.refresh_sd.assert_awaited_once()
         api.get_http_realtime.assert_not_awaited()
+    api.get_water_temperature.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_http_failure_clears_previous_sample() -> None:
-    """Keep other HTTP data usable when the SE update request fails."""
+    """Keep other HTTP data usable when the update request fails."""
     device = Mock()
     device.realtime = cloud._realtime_from_update({"mresidcap1": 77})
     coordinator = Mock()
     coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
     assert device.realtime.remaining_capacity_percentage is None
-    assert coordinator.water_temperature is None
     coordinator._reset_websocket.assert_not_called()
 
 
@@ -186,7 +248,6 @@ async def test_history_schedule_and_no_websocket(
 ) -> None:
     """Poll details each cycle, history hourly and on the next local date."""
     device = Mock()
-    device.is_softliq_se.return_value = True
     api = Mock()
     api.device = device
     api.connected = False
