@@ -11,6 +11,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     SelectOptionDict,
@@ -18,7 +19,15 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
-from .const import CONF_DEVICE_ID, DOMAIN
+from .const import (
+    CONF_DEVICE_ID,
+    CONF_SE_HTTP_ONLY,
+    CONF_SE_POLL_MINUTES,
+    DEFAULT_SE_POLL_MINUTES,
+    DOMAIN,
+    SE_POLL_MINUTES,
+    supports_se_http_only,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +46,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     config_data: dict[str, Any] = {}
     devices: list[Device] = []
     _reauth_entry: config_entries.ConfigEntry | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Return options for the configured device."""
+        return GruenbeckOptionsFlow(config_entry)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -201,6 +218,44 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Return info that you want to store in the config entry.
         return devices
+
+
+class GruenbeckOptionsFlow(config_entries.OptionsFlow):
+    """Configure experimental SE polling without replacing existing options."""
+
+    def __init__(self, entry: config_entries.ConfigEntry) -> None:
+        """Keep the entry without assigning the HA config_entry property."""
+        self._entry = entry
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Expose the experiment only for configured SE devices."""
+        if not supports_se_http_only(self._entry.data[CONF_DEVICE_ID]):
+            return self.async_abort(reason="se_only")
+        if user_input is not None:
+            return self.async_create_entry(
+                title="", data={**self._entry.options, **user_input}
+            )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SE_HTTP_ONLY,
+                        default=self._entry.options.get(CONF_SE_HTTP_ONLY, False),
+                    ): bool,
+                    vol.Required(
+                        CONF_SE_POLL_MINUTES,
+                        default=str(
+                            self._entry.options.get(
+                                CONF_SE_POLL_MINUTES, DEFAULT_SE_POLL_MINUTES
+                            )
+                        ),
+                    ): vol.In([str(minutes) for minutes in SE_POLL_MINUTES]),
+                }
+            ),
+        )
 
 
 class CannotConnect(HomeAssistantError):
