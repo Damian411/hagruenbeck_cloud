@@ -1,27 +1,54 @@
-"""Regression tests for the experimental SE HTTP-only polling path."""
-from datetime import UTC, datetime, timedelta
+"""Regression tests for the experimental HTTP-only polling path."""
+from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock
 
-import pytest
 from pygruenbeck_cloud.models import DeviceRealtimeInfo
+import pytest
 
-from custom_components.gruenbeck_cloud.const import supports_se_http_only
-from custom_components.gruenbeck_cloud.coordinator import (
-    GruenbeckCloudCoordinator,
-    _GruenbeckCloudApi,
-    _se_realtime_from_update,
+from custom_components.gruenbeck_cloud import coordinator as cloud
+from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
+
+
+@pytest.mark.parametrize(
+    ("value", "http_only", "expected"),
+    [
+        (None, False, 6),
+        (None, True, 15),
+        ("default", False, 6),
+        ("default", True, 15),
+        ("30", False, 30),
+        (10, True, 10),
+        ("bad", True, 15),
+    ],
 )
+def test_poll_interval(value: object, http_only: bool, expected: int) -> None:
+    """Use explicit intervals in either mode, with mode-specific defaults."""
+    assert resolve_poll_minutes(value, http_only=http_only) == expected
 
 
-def test_se_device_id() -> None:
-    """Do not enable the experiment on other device series."""
-    assert supports_se_http_only("softliQ.SE/test")
-    assert not supports_se_http_only("softliQ.SD/test")
+def test_other_device_measurements() -> None:
+    """Decode additional fields declared by the shared library model."""
+    result = cloud._realtime_from_update(
+        {
+            "mcountwater2": 120,
+            "msaltrange": 7,
+            "mlifeadsorb": 12,
+            "mendreg1": "03:24",
+            "mendreg2": "bad",
+            "mcurrent": 3,
+        }
+    )
+    assert result.soft_water_quantity_2 == 120
+    assert result.salt_range == 7
+    assert result.exhausted_percentage == 12
+    assert result.last_regeneration_exchanger == time(3, 24)
+    assert result.last_regeneration_exchanger_2 is None
+    assert result.current_chlorine == 3
 
 
 def test_decode_se_update() -> None:
     """Decode known fields, preserving raw units and ignoring metadata."""
-    result = _se_realtime_from_update(
+    result = cloud._realtime_from_update(
         {
             "mresidcap1": 38,
             "mcountwater1": 108,
@@ -41,8 +68,8 @@ def test_decode_se_update() -> None:
 
 def test_missing_or_invalid_measurements() -> None:
     """Do not invent values, or retain an old sample for an omitted field."""
-    assert _se_realtime_from_update(None).soft_water_quantity is None
-    result = _se_realtime_from_update(
+    assert cloud._realtime_from_update(None).soft_water_quantity is None
+    result = cloud._realtime_from_update(
         {"mcountwater1": 0, "msaltusage": True, "mresidcap1": float("nan")}
     )
     assert result.soft_water_quantity == 0
@@ -56,25 +83,39 @@ async def test_single_update_request() -> None:
     device = Mock()
     api = Mock()
     api._get_device_infos_request = AsyncMock(return_value={"mresidcap1": 38})
-    result = await _GruenbeckCloudApi.get_se_realtime(api, device)
+    result = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
     api._get_device_infos_request.assert_awaited_once_with(device, "update")
     assert result.remaining_capacity_percentage == 38
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("http_only", [True, False])
-async def test_poll_paths(http_only: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "series",
+    [
+        "softliQ.SE",
+        "softliQ.SD",
+        "softliQ.C",
+        "softliQ.LB",
+        "exaliQ",
+        "pureliQ",
+        "spaliQ",
+    ],
+)
+async def test_poll_paths(
+    http_only: bool, series: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """HTTP-only returns current data without opening a realtime session."""
     device = Mock()
-    device.is_softliq_se.return_value = True
+    device.is_softliq_se.return_value = series == "softliQ.SE"
     device.realtime = DeviceRealtimeInfo()
     api = Mock(
         device=device,
         connected=True,
         get_device_infos=AsyncMock(return_value=device),
         get_device_infos_parameters=AsyncMock(return_value=device),
-        get_se_realtime=AsyncMock(
-            return_value=_se_realtime_from_update({"mresidcap1": 38})
+        get_http_realtime=AsyncMock(
+            return_value=cloud._realtime_from_update({"mresidcap1": 38})
         ),
         get_water_temperature=AsyncMock(return_value=-9.0),
         enter_sd=AsyncMock(),
@@ -85,25 +126,27 @@ async def test_poll_paths(http_only: bool, monkeypatch: pytest.MonkeyPatch) -> N
     coordinator = Mock()
     coordinator.api = api
     coordinator.http_only = http_only
-    coordinator._poll_interval = timedelta(minutes=15 if http_only else 6)
+    coordinator._poll_interval = timedelta(minutes=15 if http_only else 30)
     coordinator._next_parameter_refresh = 0
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
-    coordinator._refresh_se_realtime = lambda dev: (
-        GruenbeckCloudCoordinator._refresh_se_realtime(coordinator, dev)
+    coordinator._refresh_http_realtime = lambda dev: (
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, dev
+        )
     )
-    monkeypatch.setattr(
-        "custom_components.gruenbeck_cloud.coordinator.monotonic", lambda: 100.0
+    monkeypatch.setattr(cloud, "monotonic", lambda: 100.0)
+    result = await cloud.GruenbeckCloudCoordinator._async_update_data(
+        coordinator
     )
-    result = await GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert result is device
     api.get_device_infos_parameters.assert_awaited_once()
     coordinator._refresh_measurement_history.assert_awaited_once()
     assert coordinator._next_parameter_refresh == 100 + (3600 if http_only else 1800)
     if http_only:
         assert result.realtime.remaining_capacity_percentage == 38
-        api.get_se_realtime.assert_awaited_once_with(device)
+        api.get_http_realtime.assert_awaited_once_with(device)
         api.get_water_temperature.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
@@ -112,20 +155,24 @@ async def test_poll_paths(http_only: bool, monkeypatch: pytest.MonkeyPatch) -> N
         coordinator._listen_websocket.assert_not_called()
         assert coordinator.water_temperature is None
     else:
-        api.get_water_temperature.assert_awaited_once_with(device)
+        if series == "softliQ.SE":
+            api.get_water_temperature.assert_awaited_once_with(device)
+        else:
+            api.get_water_temperature.assert_not_awaited()
+        assert coordinator.update_interval == timedelta(minutes=30)
         api.enter_sd.assert_awaited_once()
         api.refresh_sd.assert_awaited_once()
-        api.get_se_realtime.assert_not_awaited()
+        api.get_http_realtime.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_http_failure_clears_previous_sample() -> None:
     """Keep other HTTP data usable when the SE update request fails."""
     device = Mock()
-    device.realtime = _se_realtime_from_update({"mresidcap1": 77})
+    device.realtime = cloud._realtime_from_update({"mresidcap1": 77})
     coordinator = Mock()
-    coordinator.api.get_se_realtime = AsyncMock(side_effect=TimeoutError)
-    await GruenbeckCloudCoordinator._refresh_se_realtime(coordinator, device)
+    coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
+    await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
     assert device.realtime.remaining_capacity_percentage is None
     assert coordinator.water_temperature is None
     coordinator._reset_websocket.assert_not_called()
@@ -143,7 +190,7 @@ async def test_history_schedule_and_no_websocket(
     api.connected = False
     api.get_device_infos = AsyncMock(return_value=device)
     api.get_device_infos_parameters = AsyncMock(return_value=device)
-    api.get_se_realtime = AsyncMock(return_value=DeviceRealtimeInfo())
+    api.get_http_realtime = AsyncMock(return_value=DeviceRealtimeInfo())
     api.get_device_water_measurements = AsyncMock(return_value=device)
     api.get_device_salt_measurements = AsyncMock(return_value=device)
     api.enter_sd = AsyncMock()
@@ -157,35 +204,35 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_parameter_refresh = 0
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
-    coordinator._refresh_se_realtime = lambda dev: (
-        GruenbeckCloudCoordinator._refresh_se_realtime(coordinator, dev)
+    coordinator._refresh_http_realtime = lambda dev: (
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, dev
+        )
     )
     coordinator._refresh_measurement_history = lambda now, today: (
-        GruenbeckCloudCoordinator._refresh_measurement_history(coordinator, now, today)
+        cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
+            coordinator, now, today
+        )
     )
     clock = Mock(return_value=100.0)
     local_now = Mock(return_value=datetime(2026, 12, 10, 23, 0, tzinfo=UTC))
-    monkeypatch.setattr(
-        "custom_components.gruenbeck_cloud.coordinator.monotonic", clock
-    )
-    monkeypatch.setattr(
-        "custom_components.gruenbeck_cloud.coordinator.dt_util.now", local_now
-    )
-    await GruenbeckCloudCoordinator._async_update_data(coordinator)
+    monkeypatch.setattr(cloud, "monotonic", clock)
+    monkeypatch.setattr(cloud.dt_util, "now", local_now)
+    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     clock.return_value = 1000.0
-    await GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert api.get_device_infos.await_count == 2
-    assert api.get_se_realtime.await_count == 2
+    assert api.get_http_realtime.await_count == 2
     api.get_device_infos_parameters.assert_awaited_once()
     api.get_device_water_measurements.assert_awaited_once()
     api.get_device_salt_measurements.assert_awaited_once()
     clock.return_value = 3700.0
-    await GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
     assert api.get_device_water_measurements.await_count == 2
     clock.return_value = 4600.0
     local_now.return_value = datetime(2026, 12, 11, 0, 15, tzinfo=UTC)
-    await GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
     assert api.get_device_water_measurements.await_count == 3
     assert api.get_device_salt_measurements.await_count == 3
@@ -193,5 +240,15 @@ async def test_history_schedule_and_no_websocket(
     coordinator._listen_websocket.assert_not_called()
     api.enter_sd.assert_not_awaited()
     api.refresh_sd.assert_not_awaited()
-    await GruenbeckCloudCoordinator.disconnect(coordinator)
+    await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     api.close.assert_awaited_once()
+
+
+def test_push_restores_selected_interval() -> None:
+    """A WebSocket message must not reset a custom polling interval to six minutes."""
+    coordinator = Mock()
+    coordinator._poll_interval = timedelta(minutes=30)
+    cloud.GruenbeckCloudCoordinator.async_set_updated_data(
+        coordinator, Mock()
+    )
+    assert coordinator.update_interval == timedelta(minutes=30)
