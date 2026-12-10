@@ -33,10 +33,10 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "The default interval is 6 minutes with WebSocket or 15 minutes in HTTP-only mode (select default). HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session; water temperature stays unknown.",
+        "description": "The default polling interval is 6 minutes in both communication modes. HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session; water temperature stays unknown.",
         "data": {
           "http_only": "Enable experimental HTTP-only polling",
-          "poll_minutes": "Polling interval (minutes; default = mode default)"
+          "poll_minutes": "Polling interval"
         }
       }
     }
@@ -467,6 +467,16 @@
     "regenerate": {
       "description": "Starts a manual regeneration",
       "name": "Manual regeneration"
+    }
+  },
+  "selector": {
+    "poll_minutes": {
+      "options": {
+        "6": "6 minutes (default)",
+        "15": "15 minutes",
+        "30": "30 minutes",
+        "60": "60 minutes"
+      }
     }
   }
 }
