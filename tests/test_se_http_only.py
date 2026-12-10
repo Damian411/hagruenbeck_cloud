@@ -90,7 +90,9 @@ def test_retired_temperature_registry(
         "custom_components.gruenbeck_cloud.sensor.er.async_get",
         Mock(return_value=registry),
     )
-    _async_remove_legacy_temperature_entity(Mock(), Mock(entry_id="test-entry"), "serial")
+    _async_remove_legacy_temperature_entity(
+        Mock(), Mock(entry_id="test-entry"), "serial"
+    )
     registry.async_get_entity_id.assert_called_once_with(
         "sensor", "gruenbeck_cloud", "serial_water_temperature"
     )
