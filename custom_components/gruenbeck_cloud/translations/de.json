@@ -29,6 +29,18 @@
       }
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Grünbeck-Kommunikation",
+        "description": "Das Standardintervall beträgt in beiden Kommunikationsmodi 6 Minuten. HTTP-only ist experimentell; je nach Modell können Messwerte fehlen. Keine dauerhafte Echtzeitsitzung.",
+        "data": {
+          "communication_mode": "Kommunikationsmodus",
+          "poll_minutes": "Abrufintervall"
+        }
+      }
+    }
+  },
   "services": {
     "change_settings": {
       "name": "Setzen von Einstellungen",
@@ -323,9 +335,6 @@
       }
     },
     "sensor": {
-      "water_temperature": {
-        "name": "Wassertemperatur"
-      },
       "next_regeneration": {
         "name": "Nächste Regeneration"
       },
@@ -454,6 +463,22 @@
             }
           }
         }
+      }
+    }
+  },
+  "selector": {
+    "communication_mode": {
+      "options": {
+        "websocket": "HTTP + WebSocket (Standard)",
+        "http_only": "HTTP-only (experimentell)"
+      }
+    },
+    "poll_minutes": {
+      "options": {
+        "6": "6 Minuten (Standard)",
+        "15": "15 Minuten",
+        "30": "30 Minuten",
+        "60": "60 Minuten"
       }
     }
   }

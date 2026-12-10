@@ -31,7 +31,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator: GruenbeckCloudCoordinator = GruenbeckCloudCoordinator(
         hass, config_entry=entry
     )
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        if coordinator.http_only:
+            await coordinator.disconnect()
+        raise
 
     # Existing installs may lack unique_id (single-device path was broken before).
     if entry.unique_id is None and coordinator.data is not None:

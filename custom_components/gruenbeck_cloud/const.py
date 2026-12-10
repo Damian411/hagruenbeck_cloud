@@ -11,6 +11,18 @@ MANUFACTURER: Final = "Grünbeck Wasseraufbereitung GmbH"
 
 # Configuration parameter
 CONF_DEVICE_ID: Final = "device_id"
+CONF_HTTP_ONLY: Final = "http_only"
+CONF_POLL_MINUTES: Final = "poll_minutes"
+DEFAULT_POLL_MINUTES: Final = 6
+POLL_MINUTES: Final = (6, 15, 30, 60)
+
+
+def resolve_poll_minutes(value: object) -> int:
+    """Return a supported interval or the six-minute default."""
+    if str(value) in {str(minutes) for minutes in POLL_MINUTES}:
+        return int(str(value))
+    return DEFAULT_POLL_MINUTES
+
 
 # Polling update interval
 UPDATE_INTERVAL: Final = timedelta(seconds=360)

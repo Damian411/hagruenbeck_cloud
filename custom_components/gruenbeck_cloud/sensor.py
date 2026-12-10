@@ -23,12 +23,12 @@ from homeassistant.const import (
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfMass,
-    UnitOfTemperature,
     UnitOfTime,
     UnitOfVolume,
     UnitOfVolumeFlowRate,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
@@ -397,6 +397,22 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
 )
 
 
+@callback
+def _async_remove_legacy_temperature_entity(
+    hass: HomeAssistant, config_entry: config_entries.ConfigEntry, serial_number: str
+) -> None:
+    """Remove only the retired temperature sensor for this config entry."""
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{serial_number}_water_temperature"
+    )
+    if entity_id is None:
+        return
+    entry = registry.async_get(entity_id)
+    if entry is not None and entry.config_entry_id == config_entry.entry_id:
+        registry.async_remove(entity_id)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     config_entry: config_entries.ConfigEntry,
@@ -404,34 +420,14 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensor platform."""
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
+    _async_remove_legacy_temperature_entity(
+        hass, config_entry, coordinator.data.serial_number
+    )
     add_entities(
         GruenbeckCloudSensorEntity(coordinator, description)
         for description in SENSORS
         if description.exists_fn(coordinator.data)
     )
-
-    if coordinator.data.is_softliq_se():
-        add_entities([GruenbeckCloudWaterTemperatureSensor(coordinator)])
-
-
-class GruenbeckCloudWaterTemperatureSensor(GruenbeckCloudEntity, SensorEntity):
-    """Report the water temperature of an SE device."""
-
-    _attr_translation_key = "water_temperature"
-    _attr_entity_registry_enabled_default = False
-    _attr_device_class = SensorDeviceClass.TEMPERATURE
-    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_state_class = SensorStateClass.MEASUREMENT
-
-    def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
-        """Initialize the temperature sensor."""
-        super().__init__(coordinator=coordinator)
-        self._attr_unique_id = f"{coordinator.data.serial_number}_water_temperature"
-
-    @property
-    def native_value(self) -> float | None:
-        """Return the latest water temperature."""
-        return self.coordinator.water_temperature
 
 
 class GruenbeckCloudSensorEntity(GruenbeckCloudEntity, SensorEntity):

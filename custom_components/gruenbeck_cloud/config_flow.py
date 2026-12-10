@@ -11,6 +11,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
     SelectOptionDict,
@@ -18,7 +19,14 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
-from .const import CONF_DEVICE_ID, DOMAIN
+from .const import (
+    CONF_DEVICE_ID,
+    CONF_HTTP_ONLY,
+    CONF_POLL_MINUTES,
+    DOMAIN,
+    POLL_MINUTES,
+    resolve_poll_minutes,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +45,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     config_data: dict[str, Any] = {}
     devices: list[Device] = []
     _reauth_entry: config_entries.ConfigEntry | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> config_entries.OptionsFlow:
+        """Return options for the configured device."""
+        return GruenbeckOptionsFlow(config_entry)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -201,6 +217,60 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         # Return info that you want to store in the config entry.
         return devices
+
+
+class GruenbeckOptionsFlow(config_entries.OptionsFlow):
+    """Configure polling for any device series without replacing existing options."""
+
+    def __init__(self, entry: config_entries.ConfigEntry) -> None:
+        """Keep the entry without assigning the HA config_entry property."""
+        self._entry = entry
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Expose communication options for every configured device."""
+        if user_input is not None:
+            options = {**self._entry.options, **user_input}
+            options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
+            return self.async_create_entry(title="", data=options)
+        intervals = [str(minutes) for minutes in POLL_MINUTES]
+        selected = str(resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES)))
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "communication_mode",
+                        default=(
+                            "http_only"
+                            if self._entry.options.get(CONF_HTTP_ONLY, False)
+                            else "websocket"
+                        ),
+                    ): selector(
+                        {
+                            "select": {
+                                "options": ["websocket", "http_only"],
+                                "mode": SelectSelectorMode.LIST,
+                                "translation_key": "communication_mode",
+                            }
+                        }
+                    ),
+                    vol.Required(
+                        CONF_POLL_MINUTES,
+                        default=selected,
+                    ): selector(
+                        {
+                            "select": {
+                                "options": intervals,
+                                "mode": SelectSelectorMode.LIST,
+                                "translation_key": CONF_POLL_MINUTES,
+                            }
+                        }
+                    ),
+                }
+            ),
+        )
 
 
 class CannotConnect(HomeAssistantError):
