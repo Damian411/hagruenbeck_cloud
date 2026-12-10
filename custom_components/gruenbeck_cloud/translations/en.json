@@ -29,6 +29,21 @@
       }
     }
   },
+  "options": {
+    "abort": {
+      "se_only": "Experimental HTTP-only polling is available only for softliQ:SE devices."
+    },
+    "step": {
+      "init": {
+        "title": "softliQ:SE communication",
+        "description": "Experimental: No persistent realtime session. Alerts and measurements are polled at the selected interval. Water temperature remains unknown. The existing intervals apply when the experiment is disabled.",
+        "data": {
+          "se_http_only": "Enable experimental HTTP-only polling",
+          "se_poll_minutes": "HTTP-only polling interval (minutes)"
+        }
+      }
+    }
+  },
   "entity": {
     "binary_sensor": {
       "has_error": {
