@@ -138,14 +138,10 @@ async def test_poll_paths(
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
     coordinator._refresh_http_realtime = lambda dev: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
-            coordinator, dev
-        )
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, dev)
     )
     monkeypatch.setattr(cloud, "monotonic", lambda: 100.0)
-    result = await cloud.GruenbeckCloudCoordinator._async_update_data(
-        coordinator
-    )
+    result = await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert result is device
     api.get_device_infos_parameters.assert_awaited_once()
     coordinator._refresh_measurement_history.assert_awaited_once()
@@ -211,9 +207,7 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
     coordinator._refresh_http_realtime = lambda dev: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
-            coordinator, dev
-        )
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, dev)
     )
     coordinator._refresh_measurement_history = lambda now, today: (
         cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
@@ -254,7 +248,5 @@ def test_push_restores_selected_interval() -> None:
     """A WebSocket message must not reset a custom polling interval to six minutes."""
     coordinator = Mock()
     coordinator._poll_interval = timedelta(minutes=30)
-    cloud.GruenbeckCloudCoordinator.async_set_updated_data(
-        coordinator, Mock()
-    )
+    cloud.GruenbeckCloudCoordinator.async_set_updated_data(coordinator, Mock())
     assert coordinator.update_interval == timedelta(minutes=30)
