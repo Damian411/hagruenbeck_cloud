@@ -175,9 +175,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self.config_entry = config_entry
         self._device_id = config_entry.data[CONF_DEVICE_ID]
         self.http_only = bool(config_entry.options.get(CONF_HTTP_ONLY, False))
-        minutes = resolve_poll_minutes(
-            config_entry.options.get(CONF_POLL_MINUTES), http_only=self.http_only
-        )
+        minutes = resolve_poll_minutes(config_entry.options.get(CONF_POLL_MINUTES))
         self._poll_interval = timedelta(minutes=minutes)
         self.api = self._create_api()
         self.water_temperature: float | None = None
