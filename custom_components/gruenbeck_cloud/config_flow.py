@@ -231,9 +231,9 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
     ) -> ConfigFlowResult:
         """Expose communication options for every configured device."""
         if user_input is not None:
-            return self.async_create_entry(
-                title="", data={**self._entry.options, **user_input}
-            )
+            options = {**self._entry.options, **user_input}
+            options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
+            return self.async_create_entry(title="", data=options)
         intervals = [str(minutes) for minutes in POLL_MINUTES]
         selected = str(
             resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES))
@@ -243,9 +243,21 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Required(
-                        CONF_HTTP_ONLY,
-                        default=self._entry.options.get(CONF_HTTP_ONLY, False),
-                    ): bool,
+                        "communication_mode",
+                        default=(
+                            "http_only"
+                            if self._entry.options.get(CONF_HTTP_ONLY, False)
+                            else "websocket"
+                        ),
+                    ): selector(
+                        {
+                            "select": {
+                                "options": ["websocket", "http_only"],
+                                "mode": SelectSelectorMode.LIST,
+                                "translation_key": "communication_mode",
+                            }
+                        }
+                    ),
                     vol.Required(
                         CONF_POLL_MINUTES,
                         default=selected,
