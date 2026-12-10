@@ -235,9 +235,7 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
             return self.async_create_entry(title="", data=options)
         intervals = [str(minutes) for minutes in POLL_MINUTES]
-        selected = str(
-            resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES))
-        )
+        selected = str(resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES)))
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
