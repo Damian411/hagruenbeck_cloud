@@ -14,7 +14,7 @@ CONF_DEVICE_ID: Final = "device_id"
 CONF_HTTP_ONLY: Final = "http_only"
 CONF_POLL_MINUTES: Final = "poll_minutes"
 DEFAULT_HTTP_POLL_MINUTES: Final = 15
-POLL_MINUTES: Final = (5, 6, 10, 15, 30, 60)
+POLL_MINUTES: Final = (6, 15, 30, 60)
 
 
 def resolve_poll_minutes(value: object, *, http_only: bool) -> int:
