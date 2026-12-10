@@ -11,15 +11,17 @@ MANUFACTURER: Final = "Grünbeck Wasseraufbereitung GmbH"
 
 # Configuration parameter
 CONF_DEVICE_ID: Final = "device_id"
-CONF_SE_HTTP_ONLY: Final = "se_http_only"
-CONF_SE_POLL_MINUTES: Final = "se_poll_minutes"
-DEFAULT_SE_POLL_MINUTES: Final = 15
-SE_POLL_MINUTES: Final = (5, 6, 10, 15, 30, 60)
+CONF_HTTP_ONLY: Final = "http_only"
+CONF_POLL_MINUTES: Final = "poll_minutes"
+DEFAULT_HTTP_POLL_MINUTES: Final = 15
+POLL_MINUTES: Final = (5, 6, 10, 15, 30, 60)
 
 
-def supports_se_http_only(device_id: str) -> bool:
-    """Return whether the configured device ID belongs to the SE series."""
-    return device_id.lower().startswith("softliq.se/")
+def resolve_poll_minutes(value: object, *, http_only: bool) -> int:
+    """Return a supported interval or the default for the selected mode."""
+    if str(value) in {str(minutes) for minutes in POLL_MINUTES}:
+        return int(str(value))
+    return DEFAULT_HTTP_POLL_MINUTES if http_only else 6
 
 
 # Polling update interval
