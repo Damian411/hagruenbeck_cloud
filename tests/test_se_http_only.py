@@ -10,26 +10,26 @@ from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 
 
 @pytest.mark.parametrize(
-    ("value", "http_only", "expected"),
+    ("value", "expected"),
     [
-        (None, False, 6),
-        (None, True, 15),
-        ("default", False, 6),
-        ("default", True, 15),
-        ("30", False, 30),
-        (6, True, 6),
-        (15, False, 15),
-        (60, True, 60),
-        (5, False, 6),
-        (5, True, 15),
-        (10, False, 6),
-        (10, True, 15),
-        ("bad", True, 15),
+        (None, 6),
+        ("default", 6),
+        ("6", 6),
+        (6, 6),
+        ("15", 15),
+        (15, 15),
+        ("30", 30),
+        (30, 30),
+        ("60", 60),
+        (60, 60),
+        (5, 6),
+        (10, 6),
+        ("bad", 6),
     ],
 )
-def test_poll_interval(value: object, http_only: bool, expected: int) -> None:
-    """Use explicit intervals in either mode, with mode-specific defaults."""
-    assert resolve_poll_minutes(value, http_only=http_only) == expected
+def test_poll_interval(value: object, expected: int) -> None:
+    """Use supported intervals and one default independent of mode."""
+    assert resolve_poll_minutes(value) == expected
 
 
 def test_other_device_measurements() -> None:
