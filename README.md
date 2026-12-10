@@ -200,6 +200,12 @@ The integration normally polls device details and SE water temperature every six
 
 Live values can arrive between polls through the WebSocket. After a socket disconnect, the integration attempts to reconnect and uses the HTTP data while it is available. Some live sensors may remain unknown briefly after startup. On softliQ.SE, an empty commissioning date is shown as unknown.
 
+### Experimental HTTP-only polling (softliQ:SE)
+
+Open the integration's configuration options and enable experimental HTTP-only polling. The default interval is 15 minutes (selectable: 5, 6, 10, 15, 30 or 60 minutes). Device details and `/update` measurements use this interval; settings and both daily histories are loaded hourly and on startup. History also refreshes on the first poll after local midnight. Alarm detection is polled and can be delayed by up to one interval under normal conditions.
+
+This mode does not open a WebSocket or call realtime enter, refresh or leave. It uses the existing SE `/update` request for observed numeric measurements, not the unreliable temperature field. The temperature entity remains registered but unknown in this mode. Missing measurements are unknown rather than carried over. The cloud may still return outdated values; HTTP-only freshness is not guaranteed. Compare the app, the device display and Home Assistant over at least 24 hours. If synchronization fails again, disable the integration. Turning off the option restores the previous communication mode; other device series retain their existing behavior. Sensor units and daily consumption calculations are unchanged.
+
 ## Energy/Water Dashboard
 
 To get the real water consumption (at least for most people in Germany), you need to create a template sensor with following calculation (you need to change the sensors with your entity names):
