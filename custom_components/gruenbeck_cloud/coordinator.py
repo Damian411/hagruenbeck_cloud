@@ -124,8 +124,9 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
         data = await super()._get_device_infos_request(device, endpoint)
         if endpoint == "" and isinstance(data, dict):
             data = data.copy()
-            if device.is_softliq_se() and data.get("startUp") == "":
-                data["startUp"] = None
+            for key in ("startup", "startUp"):
+                if data.get(key) == "":
+                    data[key] = None
             # The library merges these details with the previous device. Its
             # history decoder expects dictionaries, including for cached rows.
             for field, entries in (("water", device.water), ("salt", device.salt)):
@@ -148,18 +149,6 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
             await self._get_device_infos_request(device, "update")
         )
 
-    async def get_water_temperature(self, device: Device) -> float | None:
-        """Read the water temperature from the SE realtime resource."""
-        data = await self._get_device_infos_request(device, "update")
-        value = data.get("mtemp") if isinstance(data, dict) else None
-        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            return None
-        try:
-            temperature = float(value)
-        except (ValueError, OverflowError):
-            return None
-        return temperature if math.isfinite(temperature) else None
-
 
 class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
     """Grünbeck Cloud Coordinator."""
@@ -178,7 +167,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         minutes = resolve_poll_minutes(config_entry.options.get(CONF_POLL_MINUTES))
         self._poll_interval = timedelta(minutes=minutes)
         self.api = self._create_api()
-        self.water_temperature: float | None = None
         self._next_parameter_refresh = 0.0
         self._next_history_refresh = 0.0
         self._history_date: date | None = None
@@ -501,7 +489,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         ):
             device.realtime = DeviceRealtimeInfo()
             self.logger.debug("HTTP measurements unavailable")
-        self.water_temperature = None
 
     async def _async_update_data(self) -> Device:
         """Update regularly data from API."""
@@ -528,19 +515,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
             if self.http_only:
                 await self._refresh_http_realtime(device)
-            elif device.is_softliq_se():
-                try:
-                    self.water_temperature = await self.api.get_water_temperature(
-                        device
-                    )
-                except (
-                    ClientError,
-                    PyGruenbeckCloudError,
-                    PyGruenbeckCloudResponseStatusError,
-                    TimeoutError,
-                ) as err:
-                    self.water_temperature = None
-                    self.logger.debug("Water temperature unavailable: %s", err)
 
             if now >= self._next_history_refresh or today != self._history_date:
                 await self._refresh_measurement_history(now, today)
