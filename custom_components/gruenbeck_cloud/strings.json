@@ -35,7 +35,7 @@
         "title": "Grünbeck communication",
         "description": "The default polling interval is 6 minutes in both communication modes. HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session; water temperature stays unknown.",
         "data": {
-          "http_only": "Enable experimental HTTP-only polling",
+          "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
         }
       }
@@ -470,6 +470,12 @@
     }
   },
   "selector": {
+    "communication_mode": {
+      "options": {
+        "websocket": "HTTP + WebSocket (default)",
+        "http_only": "HTTP-only (experimental)"
+      }
+    },
     "poll_minutes": {
       "options": {
         "6": "6 minutes (default)",
