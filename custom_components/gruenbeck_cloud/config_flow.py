@@ -25,6 +25,7 @@ from .const import (
     CONF_POLL_MINUTES,
     DOMAIN,
     POLL_MINUTES,
+    resolve_poll_minutes,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -233,8 +234,10 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(
                 title="", data={**self._entry.options, **user_input}
             )
-        intervals = ["default", *[str(minutes) for minutes in POLL_MINUTES]]
-        selected = str(self._entry.options.get(CONF_POLL_MINUTES, "default"))
+        intervals = [str(minutes) for minutes in POLL_MINUTES]
+        selected = str(
+            resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES))
+        )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -245,8 +248,16 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
                     ): bool,
                     vol.Required(
                         CONF_POLL_MINUTES,
-                        default=selected if selected in intervals else "default",
-                    ): vol.In(intervals),
+                        default=selected,
+                    ): selector(
+                        {
+                            "select": {
+                                "options": intervals,
+                                "mode": SelectSelectorMode.LIST,
+                                "translation_key": CONF_POLL_MINUTES,
+                            }
+                        }
+                    ),
                 }
             ),
         )
