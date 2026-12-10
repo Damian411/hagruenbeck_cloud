@@ -233,6 +233,8 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(
                 title="", data={**self._entry.options, **user_input}
             )
+        intervals = ["default", *[str(minutes) for minutes in POLL_MINUTES]]
+        selected = str(self._entry.options.get(CONF_POLL_MINUTES, "default"))
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -243,12 +245,8 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
                     ): bool,
                     vol.Required(
                         CONF_POLL_MINUTES,
-                        default=str(
-                            self._entry.options.get(CONF_POLL_MINUTES, "default")
-                        ),
-                    ): vol.In(
-                        ["default", *[str(minutes) for minutes in POLL_MINUTES]]
-                    ),
+                        default=selected if selected in intervals else "default",
+                    ): vol.In(intervals),
                 }
             ),
         )
