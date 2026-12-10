@@ -13,15 +13,15 @@ MANUFACTURER: Final = "Grünbeck Wasseraufbereitung GmbH"
 CONF_DEVICE_ID: Final = "device_id"
 CONF_HTTP_ONLY: Final = "http_only"
 CONF_POLL_MINUTES: Final = "poll_minutes"
-DEFAULT_HTTP_POLL_MINUTES: Final = 15
+DEFAULT_POLL_MINUTES: Final = 6
 POLL_MINUTES: Final = (6, 15, 30, 60)
 
 
-def resolve_poll_minutes(value: object, *, http_only: bool) -> int:
-    """Return a supported interval or the default for the selected mode."""
+def resolve_poll_minutes(value: object) -> int:
+    """Return a supported interval or the six-minute default."""
     if str(value) in {str(minutes) for minutes in POLL_MINUTES}:
         return int(str(value))
-    return DEFAULT_HTTP_POLL_MINUTES if http_only else 6
+    return DEFAULT_POLL_MINUTES
 
 
 # Polling update interval
