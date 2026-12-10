@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "The default polling interval is 6 minutes in both communication modes. HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session; water temperature stays unknown.",
+        "description": "The default polling interval is 6 minutes in both communication modes. HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session.",
         "data": {
           "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
@@ -196,9 +196,6 @@
       }
     },
     "sensor": {
-      "water_temperature": {
-        "name": "Water temperature"
-      },
       "actual_value_soft_water_hardness": {
         "name": "Actual value soft water hardness"
       },
