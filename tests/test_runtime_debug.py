@@ -100,7 +100,9 @@ def test_sensor_snapshot() -> None:
     broken = Mock(key="broken", exists_fn=Mock(return_value=True))
     broken.value_fn.side_effect = ValueError("secret-value")
     absent = Mock(key="absent", exists_fn=Mock(return_value=False))
-    values = runtime_debug.sensor_snapshot(device, [description, missing, broken, absent])
+    values = runtime_debug.sensor_snapshot(
+        device, [description, missing, broken, absent]
+    )
     assert values[0]["native_value"] == 0
     assert values[0]["unit"] == "L"
     assert values[1]["value_status"] == "missing"
@@ -153,3 +155,28 @@ async def test_poll_plan_does_not_change_api_calls(
     assert ("Runtime diagnostics [poll plan]" in caplog.text) == (
         debug_level == logging.DEBUG
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("debug_level", [logging.DEBUG, logging.INFO])
+async def test_history_request_diagnostics(
+    debug_level: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Preserve both history requests and report stable method labels at DEBUG."""
+    api = Mock(
+        get_device_water_measurements=AsyncMock(),
+        get_device_salt_measurements=AsyncMock(),
+    )
+    coordinator = Mock(api=api, _poll_interval=timedelta(minutes=15))
+    today = date(2026, 12, 11)
+    with caplog.at_level(debug_level, logger=runtime_debug.__name__):
+        await cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
+            coordinator, 100.0, today
+        )
+    api.get_device_water_measurements.assert_awaited_once_with()
+    api.get_device_salt_measurements.assert_awaited_once_with()
+    assert coordinator._history_date == today
+    assert coordinator._next_history_refresh == 3700.0
+    for method in ("get_device_water_measurements", "get_device_salt_measurements"):
+        message = f"Runtime diagnostics [history request]: {{'method': '{method}'}}"
+        assert (message in caplog.text) == (debug_level == logging.DEBUG)
