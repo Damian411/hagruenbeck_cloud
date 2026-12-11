@@ -265,12 +265,17 @@ def _note_http_request(args: tuple[object, ...]) -> None:
         return
     url, method = args
     source = _http_source(url)
-    if source is not None and isinstance(method, str) and method in (
-        "GET",
-        "POST",
-        "PATCH",
-        "PUT",
-        "DELETE",
+    if (
+        source is not None
+        and isinstance(method, str)
+        and method
+        in (
+            "GET",
+            "POST",
+            "PATCH",
+            "PUT",
+            "DELETE",
+        )
     ):
         _HTTP_TIMING.set((source, method, monotonic()))
 
