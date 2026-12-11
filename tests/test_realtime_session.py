@@ -10,6 +10,7 @@ from pygruenbeck_cloud.const import (
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
 )
 from pygruenbeck_cloud.exceptions import PyGruenbeckCloudResponseStatusError
+from pygruenbeck_cloud.models import DeviceRealtimeInfo
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
@@ -212,11 +213,15 @@ async def test_cancelled_session_leaves_and_closes(
 @pytest.mark.asyncio
 async def test_http_fallback_keeps_status() -> None:
     """Use the existing HTTP measurement path when no WS sample was received."""
-    device = Mock()
+    device = Mock(realtime=DeviceRealtimeInfo(soft_water_quantity=123))
+
+    async def incomplete_refresh(dev: Mock) -> None:
+        dev.realtime = DeviceRealtimeInfo(remaining_capacity_volume=45)
+
     coordinator = Mock(
         unsub=Mock(),
         _realtime_session=Mock(refresh=AsyncMock(return_value=False)),
-        _refresh_http_realtime=AsyncMock(),
+        _refresh_http_realtime=AsyncMock(side_effect=incomplete_refresh),
     )
     assert (
         await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
@@ -225,3 +230,5 @@ async def test_http_fallback_keeps_status() -> None:
         is False
     )
     coordinator._refresh_http_realtime.assert_awaited_once_with(device)
+    assert device.realtime.soft_water_quantity == 123
+    assert device.realtime.remaining_capacity_volume == 45
