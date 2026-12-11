@@ -193,6 +193,12 @@ The `device_alert` entity and the `gruenbeck_cloud_device_alert` event report ne
 
 Enable **Alarm notifications in Home Assistant** on the device page to show one persistent Home Assistant notification with all current open warnings and errors. The next successful device refresh can also show alerts that were already open when the switch was turned on. The notification is updated as the alert list changes and dismissed when the last alert clears or the switch is turned off. A failed device read leaves the existing notification visible.
 
+### Temporary alarm diagnostics
+
+When debugging an alarm mismatch, keep HTTP-only enabled and leave the polling interval unchanged. Enable debug logging for the integration and capture at least two normal polling cycles while the alarm is active. Then capture further cycles after the alarm clears during normal operation. Compare the `Alarm diagnostics [device_info]` and `Alarm diagnostics [/update]` lines before and after the change.
+
+The diagnostic output uses existing HTTP responses only. It reports selected raw status values and alarm history codes, types and resolution flags. Missing fields are marked `<missing>`, unexpected values `<invalid>`, and explicit null values are preserved as `None`. It does not include credentials, tokens, device identifiers, alarm descriptions or complete response bodies. This only describes the new diagnostic output; other log messages may still contain sensitive information. Review logs before sharing them. The diagnostic output does not change alarm evaluation, entities or network requests.
+
 ## Data updates
 
 In the default HTTP + WebSocket mode, device details are polled every six minutes. Device parameters are refreshed every 30 minutes. Water and salt history are loaded at startup, about once per hour, and on the first poll after the date changes in Home Assistant's time zone. Daily sensors display an unknown state when the cloud has not reported a value for the requested date.
