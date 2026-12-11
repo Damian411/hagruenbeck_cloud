@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck-Kommunikation",
-        "description": "Das Standardintervall beträgt in beiden Kommunikationsmodi 6 Minuten. HTTP-only ist experimentell; je nach Modell können Messwerte fehlen. Keine dauerhafte Echtzeitsitzung.",
+        "description": "Das Standardintervall beträgt in beiden Kommunikationsmodi 6 Minuten. Bei HTTP-only können je nach Modell Messwerte fehlen. Keine dauerhafte Echtzeitsitzung.",
         "data": {
           "communication_mode": "Kommunikationsmodus",
           "poll_minutes": "Abrufintervall"
@@ -470,7 +470,7 @@
     "communication_mode": {
       "options": {
         "websocket": "HTTP + WebSocket (Standard)",
-        "http_only": "HTTP-only (experimentell)"
+        "http_only": "HTTP-only"
       }
     },
     "poll_minutes": {

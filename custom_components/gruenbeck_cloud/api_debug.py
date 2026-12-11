@@ -249,7 +249,19 @@ def _http_source(url: object) -> str | None:
     parts = url.path.split("/")
     if len(parts) < 4 or parts[:3] != ["", "api", "devices"] or not parts[3]:
         return None
-    return _ENDPOINTS.get("/".join(parts[4:]).rstrip("/"))
+    # The API also uses IDs of the form <series>/<serial number>.
+    # Only consume the additional segment for a known device series; do not
+    # mistake arbitrary endpoint paths for multi-part device identifiers.
+    endpoint_start = 4
+    if parts[3] in DEVICE_SERIES.values():
+        if len(parts) < 5 or not parts[4]:
+            return None
+        endpoint_start = 5
+        # Device details use a trailing slash in the pinned API. Without it,
+        # a two-segment path is ambiguous with an unknown endpoint.
+        if len(parts) == endpoint_start:
+            return None
+    return _ENDPOINTS.get("/".join(parts[endpoint_start:]).rstrip("/"))
 
 
 # Context variables isolate concurrent requests and WebSocket listeners.
