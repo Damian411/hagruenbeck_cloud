@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "The default polling interval is 6 minutes in both communication modes. HTTP-only is experimental; measurements may be missing depending on the device. No persistent realtime session.",
+        "description": "The default polling interval is 6 minutes in both communication modes. With HTTP-only, measurements may be missing depending on the device. No persistent realtime session.",
         "data": {
           "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
@@ -470,7 +470,7 @@
     "communication_mode": {
       "options": {
         "websocket": "HTTP + WebSocket (default)",
-        "http_only": "HTTP-only (experimental)"
+        "http_only": "HTTP-only"
       }
     },
     "poll_minutes": {

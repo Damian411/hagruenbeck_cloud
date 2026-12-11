@@ -81,6 +81,75 @@ def test_device_response_fields(
 
 
 @pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+@pytest.mark.parametrize(
+    ("suffix", "source"),
+    [
+        ("/", "device_info"),
+        ("/update", "/update"),
+        ("/parameters", "/parameters"),
+        ("/measurements/water", "/measurements/water"),
+        ("/measurements/salt", "/measurements/salt"),
+        ("/realtime/enter", "/realtime/enter"),
+        ("/realtime/refresh", "/realtime/refresh"),
+        ("/realtime/leave", "/realtime/leave"),
+        ("/regenerate", "/regenerate"),
+    ],
+)
+def test_series_prefixed_device_id(
+    series: str, suffix: str, source: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Log the observed series/serial ID format without exposing either ID part."""
+    path = f"/api/devices/{series}/secret-device{suffix}"
+    data = {
+        "id": f"{series}/secret-device",
+        "serialNumber": "secret-device",
+        "msaltrange": False,
+        "unknownMeasurement": 42,
+        "errors": [{"errorCode": 26, "isResolved": True}],
+    }
+    original = deepcopy(data)
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        api_debug.API_LOGGER.debug(
+            "Requesting URL %s with method %s", _url(path), "GET"
+        )
+        _http_log(path, data)
+    assert data == original
+    assert len(caplog.records) == 2
+    assert f"API diagnostics [HTTP timing] GET {source} status=200" in caplog.text
+    args = caplog.records[1].args
+    assert isinstance(args, tuple)
+    assert args[:2] == (source, 200)
+    assert args[2] == {**data, "id": "<redacted>", "serialNumber": "<redacted>"}
+    assert "secret-" not in caplog.text
+    assert series not in caplog.text
+
+
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+@pytest.mark.parametrize(
+    "suffix",
+    ["/unknown", "/oauth/token", "/realtime/negotiate", "/nested/update"],
+)
+def test_unknown_series_prefixed_endpoint(
+    series: str, suffix: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Do not allow unknown endpoints just because the ID contains a slash."""
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        _http_log(f"/api/devices/{series}/secret-device{suffix}", {"value": 42})
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+def test_incomplete_series_prefixed_id(
+    series: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Reject incomplete IDs and ambiguous paths instead of logging their bodies."""
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        for suffix in ("", "/", "/unknown", "//update"):
+            _http_log(f"/api/devices/{series}{suffix}", {"value": 42})
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
 def test_model_independent_payload(series: str) -> None:
     """Preserve technical series labels without branching by device model."""
     assert api_debug.redact_payload({"series": series, "newValue": 17}) == {
@@ -166,6 +235,8 @@ def test_auth_and_unknown_records_are_not_forwarded(
             URL("https://signalr.example.org/client/negotiate"),
             _url("/api/negotiate"),
             _url("/api/devices/secret-device/unknown"),
+            _url("/api/devices/secret-device/unknown/update"),
+            _url("/api/devices/unknown-series/secret-device/update"),
         ):
             api_debug.API_LOGGER.debug(
                 "Response from URL %s with status %d was %s",
@@ -242,7 +313,16 @@ def test_coordinator_uses_same_safe_logger(http_only: bool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_real_library_http_request(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/devices/secret-device/update",
+        "/api/devices/softliQ.SE/secret-device/update",
+    ],
+)
+async def test_real_library_http_request(
+    path: str, caplog: pytest.LogCaptureFixture
+) -> None:
     """Log the existing library response without another network request."""
     data = {"unknownMeasurement": 13, "name": "secret-name"}
     response = Mock(status=200, json=AsyncMock(return_value=data))
@@ -255,7 +335,7 @@ async def test_real_library_http_request(caplog: pytest.LogCaptureFixture) -> No
     api = PyGruenbeckCloud(username="test", password="test")
     api.logger = api_debug.API_LOGGER
     api.session = session
-    url = _url("/api/devices/secret-device/update")
+    url = _url(path)
     with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
         result = await api._http_request(url=url, headers={})
     assert result is data
