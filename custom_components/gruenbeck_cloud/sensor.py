@@ -220,6 +220,42 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).installed_on,
     ),
+    GruenbeckCloudEntityDescription(
+        key="regeneration_percentage_2",
+        translation_key="regeneration_percentage_2",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).regeneration_percentage_2,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="device_status_code",
+        translation_key="device_status_code",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).device_status_code,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="calculated_regeneration_time",
+        translation_key="calculated_regeneration_time",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).calculated_regeneration_time,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="inspection_parameter",
+        translation_key="inspection_parameter",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).inspection_parameter,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="hygiene_interval_parameter",
+        translation_key="hygiene_interval_parameter",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).hygiene_interval_parameter,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="regeneration_trigger_code",
+        translation_key="regeneration_trigger_code",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).regeneration_trigger_code,
+    ),
     # Regeneration step
     GruenbeckCloudEntityDescription(
         key="regeneration_step",

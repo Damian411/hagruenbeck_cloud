@@ -15,11 +15,13 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
+from .extra_measurements import extra_measurements
 from .helpers import has_salt_supply_low, has_unresolved_warning, unresolved_errors
 from .models import GruenbeckCloudEntity
 
@@ -68,6 +70,12 @@ BINARY_SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="salt_supply_low",
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=has_salt_supply_low,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="salt_range_flag",
+        translation_key="salt_range_flag",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).salt_range_flag,
     ),
 )
 

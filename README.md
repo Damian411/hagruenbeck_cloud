@@ -227,6 +227,8 @@ Cumulative soft water (`mcountwater1/2`) is now reported in m³, cumulative salt
 
 **Daily usage:** Today's water and salt sensors are disabled by default because the cloud histories may end on the previous day, as observed on softliQ.SE. They can still be enabled manually if the device provides today's data. Existing enabled entities are not disabled automatically. Yesterday's sensors and history polling are unchanged.
 
+**Additional diagnostics:** Seven enabled-by-default, read-only entities expose `mregpercent2`, Boolean `msaltrange`, `estatus`, `calcRegMo1`, `pinspect`, `phdist` and `iregtrig` from existing requests and realtime updates. The raw salt flag does not change salt warnings or numeric salt range sensors. Codes are not translated into unverified states; the calculated clock time is not a dated regeneration appointment. Units for `mregpercent2`, `pinspect` and `phdist` are not yet confirmed, so those values are exposed without units. Missing fields are unknown. No new cloud calls or long-term statistic classes are added.
+
 **Existing installations:** The corrected native units and state classes take effect immediately. Historical statistics collected with incorrect units are not migrated or automatically deleted. If the old statistics are no longer needed, remove the affected series in Home Assistant rather than converting the incorrect historical numbers. Review entity unit overrides and dependent templates, utility meters and dashboards when upgrading.
 
 ## Energy/Water Dashboard

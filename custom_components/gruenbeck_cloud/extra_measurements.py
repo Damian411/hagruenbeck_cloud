@@ -22,6 +22,32 @@ def _nonnegative_number(value: object) -> int | float | None:
     return value
 
 
+def _nonnegative_integer(value: object) -> int | None:
+    """Accept only nonnegative integer codes or parameters, not flags."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _trigger_code(value: object) -> str | None:
+    """Keep decimal trigger codes without assigning a trigger meaning."""
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return value
+    if (number := _nonnegative_integer(value)) is not None:
+        return str(number)
+    return None
+
+
+def _clock_time(value: object) -> str | None:
+    """Accept a clock time, not an inferred date or timestamp."""
+    if isinstance(value, str):
+        try:
+            return datetime.strptime(value, "%H:%M").strftime("%H:%M")
+        except ValueError:
+            pass
+    return None
+
+
 def _boolean(value: object) -> bool | None:
     """Keep the original Boolean meaning without treating it as a number."""
     return value if isinstance(value, bool) else None
@@ -56,6 +82,20 @@ class ExtraMeasurements:
     step1_flag: bool | None = None
     step2_flag: bool | None = None
     installed_on: date | None = None
+    regeneration_percentage_2: int | float | None = None
+    regeneration_trigger_code: str | None = None
+    device_status_code: int | None = None
+    calculated_regeneration_time: str | None = None
+    inspection_parameter: int | None = None
+    hygiene_interval_parameter: int | None = None
+
+    def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
+        """Replace raw parameters after an existing parameter request."""
+        return replace(
+            self,
+            inspection_parameter=_nonnegative_integer(data.get("pinspect")),
+            hygiene_interval_parameter=_nonnegative_integer(data.get("phdist")),
+        )
 
     def with_realtime(self, data: object, *, partial: bool) -> ExtraMeasurements:
         """Replace a complete sample or merge an existing realtime delta."""
@@ -74,6 +114,12 @@ class ExtraMeasurements:
             step2_flag=_boolean(values.get("mstep2"))
             if not partial or "mstep2" in values
             else self.step2_flag,
+            regeneration_percentage_2=_nonnegative_number(values.get("mregpercent2"))
+            if not partial or "mregpercent2" in values
+            else self.regeneration_percentage_2,
+            regeneration_trigger_code=_trigger_code(values.get("iregtrig"))
+            if not partial or "iregtrig" in values
+            else self.regeneration_trigger_code,
         )
 
 
@@ -97,6 +143,8 @@ class ExtendedDevice(Device):
         updated.additional_measurements = replace(
             self.additional_measurements,
             installed_on=_installed_on(data.get("installedOn")),
+            device_status_code=_nonnegative_integer(data.get("estatus")),
+            calculated_regeneration_time=_clock_time(data.get("calcRegMo1")),
         )
         return updated
 
