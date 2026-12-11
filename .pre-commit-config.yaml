@@ -6,6 +6,8 @@ repos:
         args:
           - --fix
       - id: ruff-format
+        args:
+          - --diff
         files: ^((custom_components/gruenbeck_cloud|tests|docs)/.+)?[^/]+\.py$
   - repo: https://github.com/codespell-project/codespell
     rev: v2.2.2
