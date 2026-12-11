@@ -111,11 +111,10 @@ def alarm_snapshot(
     device: Device, unresolved: list[DeviceError], new_count: int, seeded: bool
 ) -> dict[str, object]:
     """Describe the actual alarm decision without message text or identifiers."""
+    total = None if device.errors is None else len(device.errors)
     return {
-        "history_entries": None if device.errors is None else len(device.errors),
-        "resolved": None
-        if device.errors is None
-        else len(device.errors) - len(unresolved),
+        "history_entries": total,
+        "resolved": None if total is None else total - len(unresolved),
         "unresolved": len(unresolved),
         "active_codes": sorted(error.error_code for error in unresolved),
         "has_error": device.has_error,
