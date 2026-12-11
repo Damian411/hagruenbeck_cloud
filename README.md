@@ -223,6 +223,10 @@ HTTP-only never opens a WebSocket or calls realtime enter, refresh or leave. It 
 
 Cumulative soft water (`mcountwater1/2`) is now reported in m³, cumulative salt (`msaltusage`) in kg and remaining capacity (`mrescapa1/2`) in L. The API numbers themselves are not multiplied or divided. Daily water and salt histories remain L and g respectively. The water/capacity units were cross-checked on softliQ.SE; the same mapping is now used across all models. Please report model-specific discrepancies. The new lime sensor (`mlime`, kg) and installation date (`installedOn`) are available when the API supplies those fields. Boolean variants of `msaltrange` and `mstep1/2` are retained separately in runtime diagnostics, not treated as days, valve positions or alarm indicators. Missing fields remain unknown. No new cloud calls are made.
 
+**Display defaults:** Both cumulative soft water sensors suggest m³, both remaining capacity sensors suggest L, and the lime retained sensor suggests zero decimal places. Home Assistant may retain the existing entity's display unit or a user-selected precision. If necessary, choose the desired unit and precision in the entity settings. Existing entity IDs and user preferences are not overwritten.
+
+**Daily usage:** Today's water and salt sensors are disabled by default because the cloud histories may end on the previous day, as observed on softliQ.SE. They can still be enabled manually if the device provides today's data. Existing enabled entities are not disabled automatically. Yesterday's sensors and history polling are unchanged.
+
 **Existing installations:** The corrected native units and state classes take effect immediately. Historical statistics collected with incorrect units are not migrated or automatically deleted. If the old statistics are no longer needed, remove the affected series in Home Assistant rather than converting the incorrect historical numbers. Review entity unit overrides and dependent templates, utility meters and dashboards when upgrading.
 
 ## Energy/Water Dashboard
