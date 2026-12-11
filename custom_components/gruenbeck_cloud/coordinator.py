@@ -1,7 +1,9 @@
 """Coordinator for Grünbeck Cloud integration."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, time, timedelta
+from functools import partial
 import logging
 import math
 from time import monotonic
@@ -37,7 +39,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .alarm_diagnostics import log_alarm_diagnostics
+from .api_debug import API_LOGGER, observe_websocket, websocket_data_frame_observed
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
@@ -51,6 +53,13 @@ from .const import (
     resolve_poll_minutes,
 )
 from .helpers import alert_key, unresolved_errors
+from .runtime_debug import (
+    alarm_snapshot,
+    debug_snapshot,
+    history_snapshot,
+    model_snapshot,
+    system_snapshot,
+)
 
 _LOGGER = logging.getLogger(__name__)
 _PARAMETER_REFRESH_SECONDS = 30 * 60
@@ -93,6 +102,7 @@ _REALTIME_NUMERIC_KEYS = (
 def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
     """Decode a fresh sample of known fields, without guessing missing data."""
     if not isinstance(data, dict):
+        debug_snapshot("HTTP decode", lambda: {"valid_object": False})
         return DeviceRealtimeInfo()
     values = {
         key: value
@@ -102,6 +112,25 @@ def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
         and isinstance(value, (int, float))
         and (isinstance(value, int) or math.isfinite(value))
     }
+    debug_snapshot(
+        "HTTP decode",
+        lambda: {
+            "accepted_numeric_fields": sorted(values),
+            "missing_numeric_fields": [
+                key for key in _REALTIME_NUMERIC_KEYS if key not in data
+            ],
+            "null_numeric_fields": [
+                key
+                for key in _REALTIME_NUMERIC_KEYS
+                if key in data and data[key] is None
+            ],
+            "rejected_numeric_fields": [
+                key
+                for key in _REALTIME_NUMERIC_KEYS
+                if key in data and data[key] is not None and key not in values
+            ],
+        },
+    )
     realtime = DeviceRealtimeInfo.from_dict(values)  # type: ignore[attr-defined]
     for key, attribute in (
         ("mendreg1", "last_regeneration_exchanger"),
@@ -123,7 +152,6 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
         self, device: Device, endpoint: str = ""
     ) -> Any:
         data = await super()._get_device_infos_request(device, endpoint)
-        log_alarm_diagnostics(endpoint, data)
         if endpoint == "" and isinstance(data, dict):
             data = data.copy()
             for key in ("startup", "startUp"):
@@ -172,6 +200,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._next_parameter_refresh = 0.0
         self._next_history_refresh = 0.0
         self._history_date: date | None = None
+        self._debug_system_logged = False
+        self._last_successful_poll: float | None = None
+        self.debug_sensor_snapshot: Callable[[Device], object] | None = None
 
         self.unsub: CALLBACK_TYPE | None = None
         self._known_alert_keys: set[tuple[int, str, str]] = set()
@@ -191,17 +222,81 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             username=self.config_entry.data[CONF_USERNAME],
             password=self.config_entry.data[CONF_PASSWORD],
         )
-        if self.http_only:
-            # Library DEBUG logs include authentication response bodies. Keep them
-            # out of ordinary integration debug logs during the experiment.
-            api.logger = logging.getLogger(f"{__name__}.http_api")
-            api.logger.setLevel(logging.WARNING)
-        else:
-            api.logger = _LOGGER
+        api.logger = API_LOGGER
         return api
+
+    def _debug_processed_data(self, device: Device, source: str) -> None:
+        """Log one processed snapshot without touching Home Assistant states."""
+        if not self._debug_system_logged:
+            self._debug_system_logged = debug_snapshot(
+                "system", lambda: system_snapshot(self.hass, device)
+            )
+        debug_snapshot(
+            f"{source} realtime model", lambda: model_snapshot(device.realtime)
+        )
+        if source == "poll":
+            debug_snapshot(
+                "poll parameter model", lambda: model_snapshot(device.parameters)
+            )
+        debug_snapshot(
+            f"{source} daily history",
+            lambda: {
+                "water": history_snapshot(device.water),
+                "salt": history_snapshot(device.salt),
+            },
+        )
+        if self.debug_sensor_snapshot is not None:
+            debug_snapshot(
+                f"{source} native sensors",
+                lambda: self.debug_sensor_snapshot(device)
+                if self.debug_sensor_snapshot is not None
+                else None,
+            )
+
+    def _debug_poll_result(self, device: Device, started: float, outcome: str) -> None:
+        """Report successful coordinator return, not proof of fresh cloud data."""
+        previous = self._last_successful_poll
+        self._last_successful_poll = monotonic()
+        debug_snapshot(
+            "poll result",
+            lambda: {
+                "outcome": outcome,
+                "elapsed_seconds": self._last_successful_poll - started
+                if self._last_successful_poll is not None
+                else None,
+                "seconds_since_previous_return": self._last_successful_poll - previous
+                if self._last_successful_poll is not None and previous is not None
+                else None,
+                "interval_seconds": self.update_interval.total_seconds()
+                if self.update_interval is not None
+                else None,
+                "parameter_due_in_seconds": max(
+                    0.0, self._next_parameter_refresh - monotonic()
+                ),
+                "history_due_in_seconds": max(
+                    0.0, self._next_history_refresh - monotonic()
+                ),
+            },
+        )
+        self._debug_processed_data(device, "poll")
+
+    def _debug_poll_failure(self, started: float, err: Exception) -> None:
+        """Log failed poll timing and safe exception type only."""
+        last_poll = self._last_successful_poll
+        debug_snapshot(
+            "poll failure",
+            lambda: {
+                "exception_type": type(err).__name__,
+                "elapsed_seconds": monotonic() - started,
+                "seconds_since_previous_return": monotonic() - last_poll
+                if last_poll is not None
+                else None,
+            },
+        )
 
     async def disconnect(self) -> None:
         """Disconnect from API."""
+        debug_snapshot("disconnect", lambda: {"http_only": self.http_only})
         if self.http_only:
             await self.api.close()
         else:
@@ -217,14 +312,24 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
         self._listen_task_running = False
         self.update_interval = UPDATE_INTERVAL_RETRY
+        debug_snapshot(
+            "WebSocket reset",
+            lambda: {
+                "generation": self._ws_generation,
+                "recreate_client": recreate_client,
+                "retry_interval_seconds": UPDATE_INTERVAL_RETRY.total_seconds(),
+            },
+        )
 
         old_api = self.api
         old_device = old_api.device
 
         try:
             await old_api.disconnect()
-        except (ClientError, OSError, PyGruenbeckCloudError, RuntimeError):
-            _LOGGER.debug("Disconnect during websocket reset failed", exc_info=True)
+        except (ClientError, OSError, PyGruenbeckCloudError, RuntimeError) as err:
+            _LOGGER.debug(
+                "Disconnect during websocket reset failed: %s", type(err).__name__
+            )
 
         if recreate_client:
             # The library may leave its sessions open when disconnect fails
@@ -236,8 +341,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 if session is not None and not session.closed:
                     try:
                         await session.close()
-                    except (ClientError, OSError, RuntimeError):
-                        _LOGGER.debug("Closing old API session failed", exc_info=True)
+                        debug_snapshot("WebSocket reset", lambda: "old session closed")
+                    except (ClientError, OSError, RuntimeError) as err:
+                        _LOGGER.debug(
+                            "Closing old API session failed: %s", type(err).__name__
+                        )
 
             # Recreate client: library disconnect() no-ops when the socket is already
             # closed but the session can remain stuck, freezing updates (#199).
@@ -303,6 +411,15 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         if not self._alerts_initialized:
             self._known_alert_keys = current_keys
             self._alerts_initialized = True
+            debug_snapshot(
+                "alarm evaluation",
+                lambda: {
+                    **alarm_snapshot(device, unresolved, 0, True),
+                    "notifications_enabled": self.config_entry.options.get(
+                        CONF_ALARM_NOTIFICATIONS, False
+                    ),
+                },
+            )
             return
 
         new_errors = [
@@ -311,6 +428,15 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if alert_key(error) not in self._known_alert_keys
         ]
 
+        debug_snapshot(
+            "alarm evaluation",
+            lambda: {
+                **alarm_snapshot(device, unresolved, len(new_errors), False),
+                "notifications_enabled": self.config_entry.options.get(
+                    CONF_ALARM_NOTIFICATIONS, False
+                ),
+            },
+        )
         for error in new_errors:
             event_data = {
                 "device_id": device.id,
@@ -338,17 +464,31 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         async def listen() -> None:
             """Listen for state changes."""
             try:
+                connected_started = monotonic()
+                debug_snapshot(
+                    "WebSocket connect", lambda: {"generation": listen_generation}
+                )
                 try:
                     await self.api.connect()
+                    debug_snapshot(
+                        "WebSocket connected",
+                        lambda: {
+                            "generation": listen_generation,
+                            "elapsed_seconds": monotonic() - connected_started,
+                        },
+                    )
                 except (
                     PyGruenbeckCloudError,
                     PyGruenbeckCloudResponseStatusError,
                 ) as err:
-                    self.logger.warning("WebSocket connect failed: %s", err)
+                    self.logger.warning(
+                        "WebSocket connect failed: %s", type(err).__name__
+                    )
                     return
 
                 try:
-                    await self.api.listen(callback=self.async_set_updated_data)
+                    with observe_websocket():
+                        await self.api.listen(callback=self.async_set_updated_data)
                 except (
                     ClientError,
                     PyGruenbeckCloudConnectionClosedError,
@@ -359,7 +499,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     TimeoutError,
                 ) as err:
                     # HTTP polling still supplies data when the push channel drops.
-                    self.logger.warning("WebSocket listen failed: %s", err)
+                    self.logger.warning(
+                        "WebSocket listen failed: %s", type(err).__name__
+                    )
             finally:
                 # Only the active listen generation may reset shared state.
                 if listen_generation == self._ws_generation:
@@ -444,6 +586,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self.last_update_success = True
         self.update_interval = self._poll_interval
         self._process_device_alerts(data)
+        if websocket_data_frame_observed():
+            self._debug_processed_data(data, "WebSocket callback")
 
         self.logger.debug(
             "Manually updated %s data",
@@ -455,12 +599,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         """Refresh daily history on its own schedule."""
         self._history_date = today
         self._next_history_refresh = now + _HISTORY_REFRESH_SECONDS
-        for fetch_measurements in (
-            self.api.get_device_water_measurements,
-            self.api.get_device_salt_measurements,
+        for method, fetch_measurements in (
+            ("get_device_water_measurements", self.api.get_device_water_measurements),
+            ("get_device_salt_measurements", self.api.get_device_salt_measurements),
         ):
             try:
                 await fetch_measurements()
+                debug_snapshot("history request", partial(dict, method=method))
             except (
                 PyGruenbeckCloudError,
                 PyGruenbeckCloudResponseStatusError,
@@ -471,7 +616,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 self._next_history_refresh = now + self._poll_interval.total_seconds()
                 self.logger.debug(
                     "Daily measurements unavailable: %s",
-                    type(err).__name__ if self.http_only else err,
+                    type(err).__name__,
                 )
 
     async def _refresh_http_realtime(self, device: Device) -> None:
@@ -499,13 +644,31 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             self.name,
         )
 
+        started = monotonic()
         try:
             if not self.api.device:
+                debug_snapshot("poll start", lambda: "device selection required")
                 await self.api.set_device_from_id(self._device_id)
             device = await self.api.get_device_infos()
             self._async_sync_alarm_notification(device)
             now = monotonic()
             today = dt_util.now().date()
+            debug_snapshot(
+                "poll plan",
+                lambda: {
+                    "http_only": self.http_only,
+                    "configured_interval_seconds": self._poll_interval.total_seconds(),
+                    "parameter_interval_seconds": _HTTP_PARAMETER_REFRESH_SECONDS
+                    if self.http_only
+                    else _PARAMETER_REFRESH_SECONDS,
+                    "history_interval_seconds": _HISTORY_REFRESH_SECONDS,
+                    "parameter_refresh_due": now >= self._next_parameter_refresh,
+                    "history_refresh_due": now >= self._next_history_refresh
+                    or today != self._history_date,
+                    "history_date_changed": today != self._history_date,
+                    "local_date": today.isoformat(),
+                },
+            )
             if now >= self._next_parameter_refresh:
                 device = await self.api.get_device_infos_parameters()
                 self._next_parameter_refresh = now + (
@@ -524,7 +687,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if self.http_only:
                 # No enter/refresh/leave calls, even if measurements were absent.
                 self.update_interval = self._poll_interval
-                return self.api.device or device
+                result = self.api.device or device
+                self._debug_poll_result(result, started, "HTTP-only")
+                return result
 
             # Start listening to websocket at first time / after reset
             if not self.api.connected and not self.unsub:
@@ -540,13 +705,17 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     PyGruenbeckCloudConnectionClosedError,
                 ) as err:
                     self.logger.warning(
-                        "Realtime refresh failed, scheduling reconnect: %s", err
+                        "Realtime refresh failed, scheduling reconnect: %s",
+                        type(err).__name__,
                     )
                     await self._reset_websocket()
+                    self._debug_poll_result(device, started, "HTTP fallback")
                     return device
 
+            self._debug_poll_result(device, started, "HTTP + WebSocket")
             return device
         except PyGruenbeckCloudMissingAuthTokenError as err:
+            self._debug_poll_failure(started, err)
             raise ConfigEntryAuthFailed(
                 "Authentication with Grünbeck Cloud failed"
             ) from err
@@ -557,16 +726,22 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             PyGruenbeckCloudConnectionError,
             PyGruenbeckCloudError,
         ) as err:
+            self._debug_poll_failure(started, err)
             if self.http_only:
                 raise UpdateFailed(
                     f"HTTP polling failed: {type(err).__name__}"
                 ) from None
             await self._reset_websocket()
-            raise UpdateFailed(f"Unable to get data from API: {err}") from err
+            raise UpdateFailed(
+                f"Unable to get data from API: {type(err).__name__}"
+            ) from None
         except Exception as err:
+            self._debug_poll_failure(started, err)
             if self.http_only:
                 raise UpdateFailed(
                     f"HTTP polling failed: {type(err).__name__}"
                 ) from None
             await self._reset_websocket()
-            raise UpdateFailed(f"Unable to get data from API: {err}") from err
+            raise UpdateFailed(
+                f"Unable to get data from API: {type(err).__name__}"
+            ) from None

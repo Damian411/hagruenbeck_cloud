@@ -36,6 +36,7 @@ from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_L_HOUR, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
 from .helpers import daily_usage_value
 from .models import GruenbeckCloudEntity
+from .runtime_debug import debug_snapshot, sensor_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -422,6 +423,10 @@ async def async_setup_entry(
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
     _async_remove_legacy_temperature_entity(
         hass, config_entry, coordinator.data.serial_number
+    )
+    coordinator.debug_sensor_snapshot = lambda device: sensor_snapshot(device, SENSORS)
+    debug_snapshot(
+        "setup native sensors", lambda: sensor_snapshot(coordinator.data, SENSORS)
     )
     add_entities(
         GruenbeckCloudSensorEntity(coordinator, description)

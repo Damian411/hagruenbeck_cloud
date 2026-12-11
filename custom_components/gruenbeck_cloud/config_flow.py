@@ -19,6 +19,7 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
+from .api_debug import API_LOGGER
 from .const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
@@ -193,6 +194,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 username=data[CONF_USERNAME],
                 password=data[CONF_PASSWORD],
             )
+            api.logger = API_LOGGER
 
             # Test Login credentials
             if not await api.login():
