@@ -366,10 +366,10 @@
         "name": "Aktueller Durchfluss Austauscher 2"
       },
       "remaining_capacity_volume": {
-        "name": "Restkapazität m³"
+        "name": "Restkapazität"
       },
       "remaining_capacity_volume_2": {
-        "name": "Restkapazität Austauscher 2 m³"
+        "name": "Restkapazität Austauscher 2"
       },
       "remaining_capacity_percentage": {
         "name": "Restkapazität %"
@@ -379,6 +379,12 @@
       },
       "salt_range": {
         "name": "Salzvorrat"
+      },
+      "lime_retained": {
+        "name": "Entfernter Kalk"
+      },
+      "installed_on": {
+        "name": "Installationsdatum"
       },
       "salt_consumption": {
         "name": "Salzverbrauch"

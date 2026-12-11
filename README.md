@@ -217,7 +217,13 @@ Live values can arrive between polls through the WebSocket. After a socket disco
 
 Open the integration's configuration options to enable HTTP-only polling or retain the existing HTTP + WebSocket mode. Choose 6 (default), 15, 30 or 60 minutes, independently of the communication mode. The selected interval controls regular device polling in both modes. In WebSocket mode the existing reconnect retry interval remains one minute; parameters are polled every 30 minutes. In HTTP-only mode parameters and both daily histories are loaded hourly and on startup. History also refreshes on the first poll after local midnight. Alarm detection can be delayed by up to one polling interval under normal conditions.
 
-HTTP-only never opens a WebSocket or calls realtime enter, refresh or leave. It reads `/update` once per poll and decodes known measurement fields from the library's shared device model. The response has only been observed on softliQ.SE; other models may return fewer or no measurements. Unsupported, missing or invalid fields remain unknown; no automatic WebSocket fallback occurs. Sensor units and daily consumption calculations are unchanged. The cloud may still return outdated values; HTTP-only freshness is not guaranteed. Compare the app, the device display and Home Assistant over at least 24 hours. If synchronization fails again, disable the integration. Turning off HTTP-only restores WebSocket communication; select 6 minutes to restore the original polling interval.
+HTTP-only never opens a WebSocket or calls realtime enter, refresh or leave. It reads `/update` once per poll and decodes known measurement fields from the library's shared device model. The response has only been observed on softliQ.SE; other models may return fewer or no measurements. Unsupported, missing or invalid fields remain unknown; no automatic WebSocket fallback occurs. Daily consumption calculations are unchanged. The cloud may still return outdated values; HTTP-only freshness is not guaranteed. Compare the app, the device display and Home Assistant over at least 24 hours. If synchronization fails again, disable the integration. Turning off HTTP-only restores WebSocket communication; select 6 minutes to restore the original polling interval.
+
+## Corrected sensor units (all device series)
+
+Cumulative soft water (`mcountwater1/2`) is now reported in m³, cumulative salt (`msaltusage`) in kg and remaining capacity (`mrescapa1/2`) in L. The API numbers themselves are not multiplied or divided. Daily water and salt histories remain L and g respectively. The water/capacity units were cross-checked on softliQ.SE; the same mapping is now used across all models. Please report model-specific discrepancies. The new lime sensor (`mlime`, kg) and installation date (`installedOn`) are available when the API supplies those fields. Boolean variants of `msaltrange` and `mstep1/2` are retained separately in runtime diagnostics, not treated as days, valve positions or alarm indicators. Missing fields remain unknown. No new cloud calls are made.
+
+**Existing installations:** The corrected native units and state classes take effect immediately. Historical statistics collected with incorrect units are not migrated or automatically deleted. If the old statistics are no longer needed, remove the affected series in Home Assistant rather than converting the incorrect historical numbers. Review entity unit overrides and dependent templates, utility meters and dashboards when upgrading.
 
 ## Energy/Water Dashboard
 
@@ -232,14 +238,15 @@ template:
         state_class: total_increasing
         device_class: water
         state: >
-          {%- set soft_water = states('sensor.<device_name>_soft_water') | float(0) -%}
-          {%- set raw_water = states('sensor.<device_name>_raw_water') | float(0) -%}
-          {%- set soft_water_quantity = states('sensor.<device_name>_soft_water_quantity') | float(0) -%}
-          {%- if (is_number(soft_water_quantity) and (soft_water_quantity > 1)) and (is_number(raw_water) and (raw_water > 1)) and (is_number(soft_water) and (soft_water > 1)) -%}
-            {%- set water_usage = ((soft_water*soft_water_quantity)/(raw_water-soft_water)+soft_water_quantity) | round(4) | float(unavailable) -%}
-            {%- if is_number(water_usage) -%}
-              {{water_usage}}
-            {%- endif -%}
+          {%- set soft_water = states('sensor.<device_name>_soft_water') | float(none) -%}
+          {%- set raw_water = states('sensor.<device_name>_raw_water') | float(none) -%}
+          {%- set quantity = states('sensor.<device_name>_soft_water_quantity') | float(none) -%}
+          {%- set unit = state_attr('sensor.<device_name>_soft_water_quantity', 'unit_of_measurement') -%}
+          {%- set factor = {'L': 1, 'm³': 1000, 'gal': 3.785411784, 'ft³': 28.316846592}.get(unit) -%}
+          {%- if quantity is not none and factor is not none and raw_water is not none and soft_water is not none and raw_water > soft_water >= 0 and quantity >= 0 -%}
+            {{ (quantity * factor * raw_water / (raw_water - soft_water)) | round(4) }}
+          {%- else -%}
+            {{ none }}
           {%- endif -%}
 ```
 

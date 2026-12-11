@@ -272,10 +272,16 @@
         "name": "Remaining Capacity Exchanger 2 %"
       },
       "remaining_capacity_volume": {
-        "name": "Remaining Capacity m³"
+        "name": "Remaining Capacity"
       },
       "remaining_capacity_volume_2": {
-        "name": "Remaining Capacity Exchanger 2 m³"
+        "name": "Remaining Capacity Exchanger 2"
+      },
+      "lime_retained": {
+        "name": "Lime retained"
+      },
+      "installed_on": {
+        "name": "Installation date"
       },
       "salt_consumption": {
         "name": "Salt Consumption"

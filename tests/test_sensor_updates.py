@@ -1,0 +1,128 @@
+"""Check corrected units and state classes across device series."""
+from datetime import date
+from unittest.mock import AsyncMock, Mock
+
+from pygruenbeck_cloud.const import DEVICE_SERIES
+from pygruenbeck_cloud.models import Device
+import pytest
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.const import UnitOfMass, UnitOfVolume, UnitOfVolumeFlowRate
+
+from custom_components.gruenbeck_cloud import coordinator as cloud
+from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
+from custom_components.gruenbeck_cloud.sensor import SENSORS
+
+
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+def test_corrected_units_all_series(series: str) -> None:
+    """Use exactly the same raw measurements and units on each series."""
+    device = ExtendedDevice.wrap(
+        Device(
+            type=121,
+            has_error=False,
+            id="test-device",
+            series=series,
+            serial_number="test-serial",
+            name="test",
+            register=False,
+        )
+    )
+    device.update_from_http_response(
+        {
+            "mcountwater1": 108,
+            "mcountwater2": 34,
+            "msaltusage": 77,
+            "mrescapa1": 1096,
+            "mrescapa2": 1538,
+            "mresidcap1": 163,
+            "mlime": 37,
+            "mflowreg2": 5,
+        }
+    )
+    device = device.update_from_dict({"installedOn": "2025-08-29T16:13:50.1865038"})
+    sensors = {description.key: description for description in SENSORS}
+    for key, unit, value in (
+        ("soft_water_quantity", UnitOfVolume.CUBIC_METERS, 108),
+        ("soft_water_quantity_2", UnitOfVolume.CUBIC_METERS, 34),
+        ("salt_consumption", UnitOfMass.KILOGRAMS, 77),
+        ("remaining_capacity_volume", UnitOfVolume.LITERS, 1096),
+        ("remaining_capacity_volume_2", UnitOfVolume.LITERS, 1538),
+        ("lime_retained", UnitOfMass.KILOGRAMS, 37),
+        ("regeneration_flow_rate_exchanger_2", UnitOfVolumeFlowRate.LITERS_PER_HOUR, 5),
+    ):
+        assert sensors[key].native_unit_of_measurement == unit
+        assert sensors[key].value_fn(device) == value
+    assert sensors["remaining_capacity_volume"].device_class == (
+        SensorDeviceClass.VOLUME_STORAGE
+    )
+    assert sensors["remaining_capacity_percentage"].value_fn(device) == 163
+    assert sensors["installed_on"].value_fn(device) == date(2025, 8, 29)
+    assert sensors["last_regeneration_exchanger"].value_fn(device) is None
+    assert sensors["last_regeneration_exchanger_2"].value_fn(device) is None
+    for day in ("today", "yesterday"):
+        assert sensors[f"soft_water_quantity_{day}"].native_unit_of_measurement == (
+            UnitOfVolume.LITERS
+        )
+        assert sensors[f"salt_consumption_{day}"].native_unit_of_measurement == (
+            UnitOfMass.GRAMS
+        )
+        assert sensors[f"salt_consumption_{day}"].value_fn(device) is None
+
+
+def test_corrected_state_classes() -> None:
+    """Use corrected state classes without a statistics review option."""
+    sensors = {item.key: item for item in SENSORS}
+    for key in (
+        "soft_water_quantity",
+        "soft_water_quantity_2",
+        "salt_consumption",
+        "lime_retained",
+        "regeneration_counter",
+    ):
+        assert sensors[key].state_class == SensorStateClass.TOTAL_INCREASING
+    for key in (
+        "remaining_capacity_volume",
+        "remaining_capacity_volume_2",
+        "remaining_capacity_percentage",
+        "remaining_capacity_percentage_2",
+        "regeneration_flow_rate_exchanger",
+        "regeneration_flow_rate_exchanger_2",
+        "blending_flow_rate",
+        "capacity_figure",
+        "raw_water",
+        "soft_water",
+    ):
+        assert sensors[key].state_class == SensorStateClass.MEASUREMENT
+
+
+@pytest.mark.asyncio
+async def test_http_only_extras_and_failure() -> None:
+    """Use the existing update request and clear extras after a failed poll."""
+    device = ExtendedDevice.wrap(
+        Device(
+            type=121,
+            has_error=False,
+            id="test-device",
+            series="softliQ.SE",
+            serial_number="test-serial",
+            name="test",
+            register=False,
+        )
+    )
+    api = Mock()
+    api._get_device_infos_request = AsyncMock(
+        return_value={"mlime": 37, "msaltrange": False, "mstep2": True}
+    )
+    device.realtime = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+    api._get_device_infos_request.assert_awaited_once_with(device, "update")
+    assert device.additional_measurements.lime_retained == 37
+    assert device.additional_measurements.salt_range_flag is False
+    assert device.realtime.salt_range is None
+    coordinator = Mock()
+    coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
+    await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
+    assert device.additional_measurements.lime_retained is None
+    assert device.additional_measurements.step2_flag is None
+    assert device.additional_measurements.salt_range_flag is None
+    coordinator._reset_websocket.assert_not_called()

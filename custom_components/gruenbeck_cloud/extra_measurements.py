@@ -1,0 +1,139 @@
+"""Preserve additional cloud fields outside the pinned library's data model."""
+from __future__ import annotations
+
+from dataclasses import dataclass, fields, replace
+from datetime import date, datetime
+import math
+from typing import Any
+
+from pygruenbeck_cloud.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+)
+from pygruenbeck_cloud.models import Device
+
+
+def _nonnegative_number(value: object) -> int | float | None:
+    """Accept real finite measurements, not flags or numeric strings."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value < 0 or (isinstance(value, float) and not math.isfinite(value)):
+        return None
+    return value
+
+
+def _boolean(value: object) -> bool | None:
+    """Keep the original Boolean meaning without treating it as a number."""
+    return value if isinstance(value, bool) else None
+
+
+def _installed_on(value: object) -> date | None:
+    """Decode an installation date without guessing a commissioning date."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _numeric_realtime(data: dict[str, Any]) -> dict[str, Any]:
+    """Do not let Boolean variants of numeric fields enter the library model."""
+    return {
+        key: None
+        if key in ("msaltrange", "mstep1", "mstep2") and isinstance(value, bool)
+        else value
+        for key, value in data.items()
+    }
+
+
+@dataclass(frozen=True)
+class ExtraMeasurements:
+    """Additional typed values; Boolean flags have no assumed alarm meaning."""
+
+    lime_retained: int | float | None = None
+    salt_range_flag: bool | None = None
+    step1_flag: bool | None = None
+    step2_flag: bool | None = None
+    installed_on: date | None = None
+
+    def with_realtime(self, data: object, *, partial: bool) -> ExtraMeasurements:
+        """Replace a complete sample or merge an existing realtime delta."""
+        values = data if isinstance(data, dict) else {}
+        return replace(
+            self,
+            lime_retained=_nonnegative_number(values.get("mlime"))
+            if not partial or "mlime" in values
+            else self.lime_retained,
+            salt_range_flag=_boolean(values.get("msaltrange"))
+            if not partial or "msaltrange" in values
+            else self.salt_range_flag,
+            step1_flag=_boolean(values.get("mstep1"))
+            if not partial or "mstep1" in values
+            else self.step1_flag,
+            step2_flag=_boolean(values.get("mstep2"))
+            if not partial or "mstep2" in values
+            else self.step2_flag,
+        )
+
+
+class ExtendedDevice(Device):
+    """Retain extra fields without modifying the upstream dataclass schema."""
+
+    additional_measurements: ExtraMeasurements = ExtraMeasurements()
+
+    @classmethod
+    def wrap(cls, device: Device) -> ExtendedDevice:
+        """Keep all upstream fields and preserve an already extended device."""
+        if isinstance(device, cls):
+            return device
+        return cls(
+            **{field.name: getattr(device, field.name) for field in fields(Device)}
+        )
+
+    def update_from_dict(self, data: dict) -> ExtendedDevice:
+        """Carry extra measurements over the library's device replacement."""
+        updated = self.wrap(super().update_from_dict(data))
+        updated.additional_measurements = replace(
+            self.additional_measurements,
+            installed_on=_installed_on(data.get("installedOn")),
+        )
+        return updated
+
+    def update_from_http_response(self, data: dict[str, Any]) -> Device:
+        """Observe an existing realtime refresh response, never request another."""
+        updated = super().update_from_http_response(_numeric_realtime(data))
+        if data.get("id", self.id) in (self.id, self.serial_number):
+            self.additional_measurements = self.additional_measurements.with_realtime(
+                data, partial=True
+            )
+        return updated
+
+    def update_from_ws_response(self, data: dict[str, Any]) -> Device:
+        """Use the original library validation and retain accepted push fields."""
+        arguments = data.get("arguments")
+        if (
+            data.get("type") != API_WS_RESPONSE_TYPE_DATA
+            or data.get("target") not in API_WS_RESPONSE_TYPE_DATA_TARGETS
+            or not isinstance(arguments, list)
+            or not arguments
+            or not all(isinstance(message, dict) for message in arguments)
+        ):
+            return super().update_from_ws_response(data)
+        # The upstream method verifies each message's serial number. Only update
+        # additional fields after that method has successfully accepted the frame.
+        updated = super().update_from_ws_response(
+            {**data, "arguments": [_numeric_realtime(message) for message in arguments]}
+        )
+        for message in arguments:
+            self.additional_measurements = self.additional_measurements.with_realtime(
+                message, partial=True
+            )
+        return updated
+
+
+def extra_measurements(device: Device) -> ExtraMeasurements:
+    """Return a typed snapshot even when a plain upstream Device is supplied."""
+    if isinstance(device, ExtendedDevice):
+        return device.additional_measurements
+    return ExtraMeasurements()

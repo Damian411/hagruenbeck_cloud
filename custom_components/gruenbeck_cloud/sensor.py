@@ -32,8 +32,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_L_HOUR, UNIT_OF_M3_X_DH
+from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
+from .extra_measurements import extra_measurements
 from .helpers import daily_usage_value
 from .models import GruenbeckCloudEntity
 from .runtime_debug import debug_snapshot, sensor_snapshot
@@ -78,6 +79,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="raw_water",
         native_unit_of_measurement=UNIT_OF_DH,
         entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.parameters.raw_water_hardness
         if device.parameters.raw_water_hardness is not None
         else device.raw_water,
@@ -87,15 +89,16 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="soft_water",
         native_unit_of_measurement=UNIT_OF_DH,
         entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.parameters.soft_water_hardness
         if device.parameters.soft_water_hardness is not None
         else device.soft_water,
     ),
-    # Soft water exchanger 1 [l]
+    # Soft water exchanger 1 [m³]
     GruenbeckCloudEntityDescription(
         key="soft_water_quantity",
         translation_key="soft_water_quantity",
-        native_unit_of_measurement=UnitOfVolume.LITERS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity,
@@ -110,6 +113,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="regeneration_counter",
         translation_key="regeneration_counter",
         entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.regeneration_counter,
     ),
     # Flow rate exchanger 1 [m³/h]
@@ -154,12 +158,13 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WEIGHT,
         value_fn=lambda device: daily_usage_value(device.salt, days_ago=0),
     ),
-    # Soft water Exchanger 1 [m³]
+    # Remaining capacity exchanger 1 [L]
     GruenbeckCloudEntityDescription(
         key="remaining_capacity_volume",
         translation_key="remaining_capacity_volume",
-        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
-        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        device_class=SensorDeviceClass.VOLUME_STORAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_volume,
     ),
     # Residual capacity Exchanger 1 [%]
@@ -167,6 +172,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="remaining_capacity_percentage",
         translation_key="remaining_capacity_percentage",
         native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_percentage,
     ),
     # Salt-reach [days]
@@ -178,20 +184,34 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         # device_class=SensorDeviceClass.DURATION,
         value_fn=lambda device: device.realtime.salt_range,
     ),
-    # Salt consumption [g]
+    # Cumulative salt consumption [kg]
     GruenbeckCloudEntityDescription(
         key="salt_consumption",
         translation_key="salt_consumption",
-        native_unit_of_measurement=UnitOfMass.GRAMS,
+        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
         device_class=SensorDeviceClass.WEIGHT,
-        # TOTAL_INCREASING and WEIGHT is not possible
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.salt_consumption,
         extra_attr_fn=lambda device: {
             "daily_usage": [daily.to_dict() for daily in device.salt]  # type: ignore[attr-defined]  # noqa: E501
             if device.salt is not None
             else None
         },
+    ),
+    GruenbeckCloudEntityDescription(
+        key="lime_retained",
+        translation_key="lime_retained",
+        native_unit_of_measurement=UnitOfMass.KILOGRAMS,
+        device_class=SensorDeviceClass.WEIGHT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda device: extra_measurements(device).lime_retained,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="installed_on",
+        translation_key="installed_on",
+        device_class=SensorDeviceClass.DATE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).installed_on,
     ),
     # Regeneration step
     GruenbeckCloudEntityDescription(
@@ -225,12 +245,12 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         entity_registry_enabled_default=False,  # Not available at SE devices
         value_fn=lambda device: device.realtime.regeneration_remaining_time,
     ),
-    # Soft water exchanger 2 [l]
+    # Soft water exchanger 2 [m³]
     GruenbeckCloudEntityDescription(
         key="soft_water_quantity_2",
         translation_key="soft_water_quantity_2",
         entity_registry_enabled_default=False,
-        native_unit_of_measurement=UnitOfVolume.LITERS,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity_2,
@@ -245,13 +265,14 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.current_flow_rate_2,
     ),
-    # Soft water Exchanger 2 [m³]
+    # Remaining capacity exchanger 2 [L]
     GruenbeckCloudEntityDescription(
         key="remaining_capacity_volume_2",
         translation_key="remaining_capacity_volume_2",
         entity_registry_enabled_default=False,
-        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
-        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        device_class=SensorDeviceClass.VOLUME_STORAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_volume_2,
     ),
     # Residual capacity Exchanger 2 [%]
@@ -260,6 +281,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="remaining_capacity_percentage_2",
         entity_registry_enabled_default=False,
         native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_percentage_2,
     ),
     # Make-up water volume [l]
@@ -293,6 +315,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="capacity_figure",
         entity_registry_enabled_default=False,
         native_unit_of_measurement=UNIT_OF_M3_X_DH,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.capacity_figure,
     ),
     # Flow rate peak value [m³/h]
@@ -327,22 +350,27 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="last_regeneration_exchanger",
         translation_key="last_regeneration_exchanger",
         entity_registry_enabled_default=False,
-        value_fn=lambda device: str(device.realtime.last_regeneration_exchanger),
+        value_fn=lambda device: str(device.realtime.last_regeneration_exchanger)
+        if device.realtime.last_regeneration_exchanger is not None
+        else None,
     ),
     # Last regeneration Exchanger 2 [hh:mm]
     GruenbeckCloudEntityDescription(
         key="last_regeneration_exchanger_2",
         translation_key="last_regeneration_exchanger_2",
         entity_registry_enabled_default=False,
-        value_fn=lambda device: str(device.realtime.last_regeneration_exchanger_2),
+        value_fn=lambda device: str(device.realtime.last_regeneration_exchanger_2)
+        if device.realtime.last_regeneration_exchanger_2 is not None
+        else None,
     ),
     # Regeneration flow rate Exchanger 1 [l/h]
     GruenbeckCloudEntityDescription(
         key="regeneration_flow_rate_exchanger",
         translation_key="regeneration_flow_rate_exchanger",
         entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_L_HOUR,
-        # device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        native_unit_of_measurement=UnitOfVolumeFlowRate.LITERS_PER_HOUR,
+        device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.regeneration_flow_rate_exchanger,
     ),
     # Regeneration flow rate Exchanger 2 [l/h]
@@ -350,8 +378,9 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="regeneration_flow_rate_exchanger_2",
         translation_key="regeneration_flow_rate_exchanger_2",
         entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_L_HOUR,
-        # device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        native_unit_of_measurement=UnitOfVolumeFlowRate.LITERS_PER_HOUR,
+        device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.regeneration_flow_rate_exchanger_2,
     ),
     # Blending flow rate [m³/h]
@@ -361,6 +390,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfVolumeFlowRate.CUBIC_METERS_PER_HOUR,
         device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.blending_flow_rate,
     ),
     # Step indication regeneration valve 1
