@@ -217,17 +217,19 @@ def redact_payload(value: object, key: str = "", depth: int = 0) -> object:
         return _REDACTED
     if isinstance(value, dict):
         result: dict[str, object] = {}
-        for index, (field, item) in enumerate(value.items()):
+        for index, (field_name, item) in enumerate(value.items()):
             if (
-                not isinstance(field, str)
-                or not _FIELD_NAME.fullmatch(field)
-                or _LONG_DIGITS.search(field)
-                or _HEX_IDENTIFIER.fullmatch(field)
+                not isinstance(field_name, str)
+                or not _FIELD_NAME.fullmatch(field_name)
+                or _LONG_DIGITS.search(field_name)
+                or _HEX_IDENTIFIER.fullmatch(field_name)
             ):
                 # Dynamic keys may themselves be identifiers or secrets.
                 result[f"<redacted key {index}>"] = _REDACTED
                 continue
-            result[field] = redact_payload(item, _normalize_key(field), depth + 1)
+            result[field_name] = redact_payload(
+                item, _normalize_key(field_name), depth + 1
+            )
         return result
     if isinstance(value, list):
         return [redact_payload(item, key, depth + 1) for item in value]
