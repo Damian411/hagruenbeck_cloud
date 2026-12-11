@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date, time, timedelta
+from functools import partial
 import logging
 import math
 from time import monotonic
@@ -119,7 +120,9 @@ def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
                 key for key in _REALTIME_NUMERIC_KEYS if key not in data
             ],
             "null_numeric_fields": [
-                key for key in _REALTIME_NUMERIC_KEYS if key in data and data[key] is None
+                key
+                for key in _REALTIME_NUMERIC_KEYS
+                if key in data and data[key] is None
             ],
             "rejected_numeric_fields": [
                 key
@@ -279,13 +282,14 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
     def _debug_poll_failure(self, started: float, err: Exception) -> None:
         """Log failed poll timing and safe exception type only."""
+        last_poll = self._last_successful_poll
         debug_snapshot(
             "poll failure",
             lambda: {
                 "exception_type": type(err).__name__,
                 "elapsed_seconds": monotonic() - started,
-                "seconds_since_previous_return": monotonic() - self._last_successful_poll
-                if self._last_successful_poll is not None
+                "seconds_since_previous_return": monotonic() - last_poll
+                if last_poll is not None
                 else None,
             },
         )
@@ -595,16 +599,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         """Refresh daily history on its own schedule."""
         self._history_date = today
         self._next_history_refresh = now + _HISTORY_REFRESH_SECONDS
-        for fetch_measurements in (
-            self.api.get_device_water_measurements,
-            self.api.get_device_salt_measurements,
+        for method, fetch_measurements in (
+            ("get_device_water_measurements", self.api.get_device_water_measurements),
+            ("get_device_salt_measurements", self.api.get_device_salt_measurements),
         ):
             try:
                 await fetch_measurements()
-                debug_snapshot(
-                    "history request",
-                    lambda fetch=fetch_measurements: {"method": fetch.__name__},
-                )
+                debug_snapshot("history request", partial(dict, method=method))
             except (
                 PyGruenbeckCloudError,
                 PyGruenbeckCloudResponseStatusError,
