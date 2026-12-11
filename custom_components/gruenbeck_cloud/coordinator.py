@@ -52,6 +52,7 @@ from .const import (
     UPDATE_INTERVAL_RETRY,
     resolve_poll_minutes,
 )
+from .extra_measurements import ExtendedDevice, extra_measurements
 from .helpers import alert_key, unresolved_errors
 from .runtime_debug import (
     alarm_snapshot,
@@ -148,6 +149,10 @@ def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
 class _GruenbeckCloudApi(PyGruenbeckCloud):
     """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
+    async def set_device(self, device: Device, init: bool = True) -> None:
+        """Keep the upstream device interface while preserving extra measurements."""
+        await super().set_device(ExtendedDevice.wrap(device), init=init)
+
     async def _get_device_infos_request(
         self, device: Device, endpoint: str = ""
     ) -> Any:
@@ -175,9 +180,13 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
 
     async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
         """Read device measurements without starting a realtime session."""
-        return _realtime_from_update(
-            await self._get_device_infos_request(device, "update")
-        )
+        data = await self._get_device_infos_request(device, "update")
+        realtime = _realtime_from_update(data)
+        if isinstance(device, ExtendedDevice):
+            device.additional_measurements = (
+                device.additional_measurements.with_realtime(data, partial=False)
+            )
+        return realtime
 
 
 class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
@@ -233,6 +242,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             )
         debug_snapshot(
             f"{source} realtime model", lambda: model_snapshot(device.realtime)
+        )
+        debug_snapshot(
+            f"{source} additional measurements",
+            lambda: model_snapshot(extra_measurements(device)),
         )
         if source == "poll":
             debug_snapshot(
@@ -635,6 +648,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             ValueError,
         ):
             device.realtime = DeviceRealtimeInfo()
+            if isinstance(device, ExtendedDevice):
+                device.additional_measurements = (
+                    device.additional_measurements.with_realtime(None, partial=False)
+                )
             self.logger.debug("HTTP measurements unavailable")
 
     async def _async_update_data(self) -> Device:
