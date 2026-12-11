@@ -116,13 +116,15 @@ async def test_http_only_extras_and_failure() -> None:
     )
     device.realtime = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
     api._get_device_infos_request.assert_awaited_once_with(device, "update")
-    assert device.additional_measurements.lime_retained == 37
-    assert device.additional_measurements.salt_range_flag is False
+    before = device.additional_measurements
+    assert before.lime_retained == 37
+    assert before.salt_range_flag is False
     assert device.realtime.salt_range is None
     coordinator = Mock()
     coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
-    assert device.additional_measurements.lime_retained is None
-    assert device.additional_measurements.step2_flag is None
-    assert device.additional_measurements.salt_range_flag is None
+    after = device.additional_measurements
+    assert after.lime_retained is None
+    assert after.step2_flag is None
+    assert after.salt_range_flag is None
     coordinator._reset_websocket.assert_not_called()

@@ -21,17 +21,19 @@ from custom_components.gruenbeck_cloud.extra_measurements import (
 )
 def test_invalid_lime(value: object) -> None:
     """Never turn missing or invalid values into zero kilograms."""
-    assert ExtraMeasurements().with_realtime(
-        {"mlime": value}, partial=False
-    ).lime_retained is None
+    assert (
+        ExtraMeasurements().with_realtime({"mlime": value}, partial=False).lime_retained
+        is None
+    )
 
 
 @pytest.mark.parametrize("value", [0, 37, 37.5])
 def test_lime(value: int | float) -> None:
     """Keep the cloud number unchanged, including zero."""
-    assert ExtraMeasurements().with_realtime(
-        {"mlime": value}, partial=False
-    ).lime_retained == value
+    assert (
+        ExtraMeasurements().with_realtime({"mlime": value}, partial=False).lime_retained
+        == value
+    )
 
 
 def test_complete_sample_and_partial_delta() -> None:
@@ -82,14 +84,16 @@ def test_http_refresh(device: ExtendedDevice) -> None:
     assert device.realtime.soft_water_quantity == 108
     assert device.realtime.salt_consumption == 77
     assert device.realtime.salt_range is None
-    assert device.additional_measurements.lime_retained == 37
-    assert device.additional_measurements.salt_range_flag is False
-    assert device.additional_measurements.step2_flag is True
+    before = device.additional_measurements
+    assert before.lime_retained == 37
+    assert before.salt_range_flag is False
+    assert before.step2_flag is True
     assert payload["msaltrange"] is False
     device.update_from_http_response({"msaltrange": 15})
     assert device.realtime.salt_range == 15
-    assert device.additional_measurements.salt_range_flag is None
-    assert device.additional_measurements.lime_retained == 37
+    after = device.additional_measurements
+    assert after.salt_range_flag is None
+    assert after.lime_retained == 37
 
 
 def test_device_details_preserve_extras(device: ExtendedDevice) -> None:
