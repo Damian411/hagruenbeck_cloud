@@ -51,6 +51,9 @@
       },
       "salt_supply_low": {
         "name": "Salt supply low"
+      },
+      "salt_range_flag": {
+        "name": "Salt supply flag (raw)"
       }
     },
     "number": {
@@ -285,6 +288,24 @@
       },
       "installed_on": {
         "name": "Installation date"
+      },
+      "regeneration_percentage_2": {
+        "name": "Regeneration percentage 2 (raw)"
+      },
+      "device_status_code": {
+        "name": "Device status code"
+      },
+      "calculated_regeneration_time": {
+        "name": "Calculated regeneration time"
+      },
+      "inspection_parameter": {
+        "name": "Inspection parameter (raw)"
+      },
+      "hygiene_interval_parameter": {
+        "name": "Hygiene interval (raw)"
+      },
+      "regeneration_trigger_code": {
+        "name": "Regeneration trigger (code)"
       },
       "salt_consumption": {
         "name": "Salt Consumption"

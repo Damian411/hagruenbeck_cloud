@@ -117,6 +117,9 @@
       },
       "salt_supply_low": {
         "name": "Salzvorrat gering"
+      },
+      "salt_range_flag": {
+        "name": "Salzvorratsflag (Rohwert)"
       }
     },
     "text": {
@@ -385,6 +388,24 @@
       },
       "installed_on": {
         "name": "Installationsdatum"
+      },
+      "regeneration_percentage_2": {
+        "name": "Regenerationsprozentwert 2 (Rohwert)"
+      },
+      "device_status_code": {
+        "name": "Gerätestatuscode"
+      },
+      "calculated_regeneration_time": {
+        "name": "Berechnete Regenerationszeit"
+      },
+      "inspection_parameter": {
+        "name": "Inspektionsparameter (Rohwert)"
+      },
+      "hygiene_interval_parameter": {
+        "name": "Hygieneintervall (Rohwert)"
+      },
+      "regeneration_trigger_code": {
+        "name": "Regenerationsauslöser (Code)"
       },
       "salt_consumption": {
         "name": "Salzverbrauch"

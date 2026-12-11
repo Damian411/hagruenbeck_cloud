@@ -12,7 +12,10 @@ from typing import Any
 from aiohttp import ClientError
 from marshmallow import ValidationError
 from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
+from pygruenbeck_cloud.const import (
+    API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
+    API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+)
 from pygruenbeck_cloud.exceptions import (
     PyGruenbeckCloudConnectionClosedError,
     PyGruenbeckCloudConnectionError,
@@ -176,6 +179,14 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
             for entry in data:
                 if isinstance(entry, dict):
                     entry.pop("limeRetained", None)
+        if (
+            endpoint == API_GET_MG_INFOS_ENDPOINT_PARAMETERS
+            and isinstance(data, dict)
+            and isinstance(device, ExtendedDevice)
+        ):
+            device.additional_measurements = (
+                device.additional_measurements.with_parameters(data)
+            )
         return data
 
     async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
