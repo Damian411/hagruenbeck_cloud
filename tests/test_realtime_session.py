@@ -170,13 +170,42 @@ async def test_reconnect_after_55_minutes(
     try:
         assert await session.refresh() is True
         old = cast(Mock, session.api)._ws_session
-        cast(Mock, session.api).connected = False
         clock.return_value += 3300
         assert session._needs_connection() is True
         assert await session.refresh() is True
         old.close.assert_awaited_once()
         assert cast(Mock, session.api).connect.await_count == 2
     finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_session_leaves_and_closes(
+    session: realtime.RealtimeSession,
+) -> None:
+    """Cancellation during the sample must still attempt leave and close."""
+    entered = asyncio.Event()
+    api = cast(Mock, session.api)
+
+    async def connect() -> None:
+        _connect_with_frames(session, [])
+        entered.set()
+
+    api.connect.side_effect = connect
+    task = asyncio.create_task(session.refresh())
+    try:
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        api.leave_sd.assert_awaited_once()
+        assert api._ws_session is None
+        assert api._ws_client is None
+    finally:
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
         await session.close()
 
 
