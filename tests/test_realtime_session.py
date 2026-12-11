@@ -1,0 +1,234 @@
+"""Regression tests for bounded realtime sessions without cloud traffic."""
+import asyncio
+import json
+from typing import cast
+from unittest.mock import AsyncMock, Mock, PropertyMock
+
+from aiohttp import WSMsgType
+from pygruenbeck_cloud.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+)
+from pygruenbeck_cloud.exceptions import PyGruenbeckCloudResponseStatusError
+from pygruenbeck_cloud.models import DeviceRealtimeInfo
+import pytest
+
+from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+
+
+def _frame(kind: str, serial: str = "serial") -> str:
+    """Return a representative SignalR invocation."""
+    return json.dumps(
+        {
+            "type": API_WS_RESPONSE_TYPE_DATA,
+            "target": API_WS_RESPONSE_TYPE_DATA_TARGETS[0],
+            "arguments": [{"id": serial, "type": kind, "mcountwater1": 123}],
+        }
+    )
+
+
+@pytest.fixture
+def session() -> realtime.RealtimeSession:
+    """Use a simulated connection and actual session state machine."""
+    api = Mock(
+        device=Mock(serial_number="serial"),
+        _ws_session=None,
+        _ws_client=None,
+        enter_sd=AsyncMock(),
+        refresh_sd=AsyncMock(),
+        leave_sd=AsyncMock(),
+        connect=AsyncMock(),
+    )
+    type(api).connected = PropertyMock(side_effect=lambda: api._ws_client is not None)
+    entry = Mock()
+    entry.async_create_background_task.side_effect = (
+        lambda hass, coro, name: asyncio.create_task(coro)
+    )
+    return realtime.RealtimeSession(api, Mock(), entry)
+
+
+def _connect_with_frames(
+    session: realtime.RealtimeSession, frames: list[str]
+) -> None:
+    """Open a simulated socket with a blocking idle receive."""
+    queue: asyncio.Queue[Mock] = asyncio.Queue()
+    for frame in frames:
+        queue.put_nowait(Mock(type=WSMsgType.TEXT, data=frame))
+    socket = Mock(closed=False, receive=queue.get)
+    cast(Mock, session.api)._ws_client = socket
+    cast(Mock, session.api)._ws_session = Mock(closed=False, close=AsyncMock())
+
+
+@pytest.mark.asyncio
+async def test_complete_session_and_socket_reuse(
+    session: realtime.RealtimeSession,
+) -> None:
+    """Leave immediately after both message types; reuse the idle socket."""
+    api = cast(Mock, session.api)
+    api.connect.side_effect = lambda: _connect_with_frames(
+        session, [_frame("CurrSlow") + "\x1e" + _frame("Current")]
+    )
+    try:
+        assert await session.refresh() is True
+        api.connect.assert_awaited_once()
+        api.enter_sd.assert_not_awaited()
+        api.refresh_sd.assert_not_awaited()
+        api.leave_sd.assert_awaited_once()
+        assert api.device.update_from_ws_response.call_count == 2
+
+        async def send() -> None:
+            session._handle_frame(_frame("Current"))
+            session._handle_frame(_frame("CurrSlow"))
+
+        api.refresh_sd.side_effect = send
+        assert await session.refresh() is True
+        api.connect.assert_awaited_once()
+        api.enter_sd.assert_awaited_once()
+        api.refresh_sd.assert_awaited_once()
+        assert api.leave_sd.await_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_partial_session_no_retry(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accept partial data from models that emit only one message type."""
+    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.02)
+    cast(Mock, session.api).connect.side_effect = lambda: _connect_with_frames(
+        session, [_frame("Current")]
+    )
+    try:
+        assert await session.refresh() is True
+        cast(Mock, session.api).connect.assert_awaited_once()
+        cast(Mock, session.api).leave_sd.assert_awaited_once()
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_missing_data_retries_once(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A missing sample is retried once, with leave before reconnect."""
+    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.02)
+    calls: list[str] = []
+
+    async def connect() -> None:
+        calls.append("connect")
+        _connect_with_frames(session, [])
+
+    async def leave() -> None:
+        calls.append("leave")
+
+    cast(Mock, session.api).connect.side_effect = connect
+    cast(Mock, session.api).leave_sd.side_effect = leave
+    try:
+        assert await session.refresh() is False
+        assert calls == ["connect", "leave", "connect", "leave"]
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_failed_enter_and_leave(session: realtime.RealtimeSession) -> None:
+    """HTTP 500 on either command stays isolated and cannot start another session."""
+    cast(Mock, session.api).connect.side_effect = PyGruenbeckCloudResponseStatusError("500")
+    cast(Mock, session.api).leave_sd.side_effect = PyGruenbeckCloudResponseStatusError("500")
+    try:
+        assert await session.refresh() is False
+        cast(Mock, session.api).connect.assert_awaited_once()
+        cast(Mock, session.api).leave_sd.assert_awaited_once()
+    finally:
+        await session.close()
+
+
+def test_reject_wrong_device_and_idle_data(
+    session: realtime.RealtimeSession,
+) -> None:
+    """Ignore old/foreign frames and never mistake protocol pings for measurements."""
+    session._handle_frame(_frame("Current"))
+    session._active = True
+    session._handle_frame(_frame("Current", serial="foreign"))
+    session._handle_frame('{"type":6}')
+    session._handle_frame("invalid")
+    cast(Mock, session.api).device.update_from_ws_response.assert_not_called()
+    assert session._received is False
+    assert not session._done.is_set()
+
+
+@pytest.mark.asyncio
+async def test_reconnect_after_55_minutes(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Renew the idle connection on the first poll after 55 minutes."""
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(realtime, "monotonic", clock)
+    cast(Mock, session.api).connect.side_effect = lambda: _connect_with_frames(
+        session, [_frame("CurrSlow"), _frame("Current")]
+    )
+    try:
+        assert await session.refresh() is True
+        old = cast(Mock, session.api)._ws_session
+        clock.return_value += 3300
+        assert session._needs_connection() is True
+        assert await session.refresh() is True
+        old.close.assert_awaited_once()
+        assert cast(Mock, session.api).connect.await_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_session_leaves_and_closes(
+    session: realtime.RealtimeSession,
+) -> None:
+    """Cancellation during the sample must still attempt leave and close."""
+    entered = asyncio.Event()
+    api = cast(Mock, session.api)
+
+    async def connect() -> None:
+        _connect_with_frames(session, [])
+        entered.set()
+
+    api.connect.side_effect = connect
+    task = asyncio.create_task(session.refresh())
+    try:
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        api.leave_sd.assert_awaited_once()
+        assert api._ws_session is None
+        assert api._ws_client is None
+    finally:
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_http_fallback_keeps_status() -> None:
+    """Use the existing HTTP measurement path when no WS sample was received."""
+    device = Mock(realtime=DeviceRealtimeInfo(soft_water_quantity=123))
+
+    async def incomplete_refresh(dev: Mock) -> None:
+        dev.realtime = DeviceRealtimeInfo(remaining_capacity_volume=45)
+
+    coordinator = Mock(
+        unsub=Mock(),
+        _realtime_session=Mock(refresh=AsyncMock(return_value=False)),
+        _refresh_http_realtime=AsyncMock(side_effect=incomplete_refresh),
+    )
+    assert (
+        await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+            coordinator, device
+        )
+        is False
+    )
+    coordinator._refresh_http_realtime.assert_awaited_once_with(device)
+    assert device.realtime.soft_water_quantity == 123
+    assert device.realtime.remaining_capacity_volume == 45

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import fields, replace
 from datetime import date, time, timedelta
 from functools import partial
 import logging
@@ -42,7 +43,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api_debug import API_LOGGER, observe_websocket, websocket_data_frame_observed
+from .api_debug import API_LOGGER
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
@@ -52,11 +53,11 @@ from .const import (
     EVENT_DEVICE_ALERT,
     SERVICE_PARAM_PARAMETER,
     SERVICE_PARAM_VALUE,
-    UPDATE_INTERVAL_RETRY,
     resolve_poll_minutes,
 )
 from .extra_measurements import ExtendedDevice, extra_measurements
 from .helpers import alert_key, unresolved_errors
+from .realtime import RealtimeSession
 from .runtime_debug import (
     alarm_snapshot,
     debug_snapshot,
@@ -66,9 +67,8 @@ from .runtime_debug import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_PARAMETER_REFRESH_SECONDS = 30 * 60
+_PARAMETER_REFRESH_SECONDS = 60 * 60
 _HISTORY_REFRESH_SECONDS = 60 * 60
-_HTTP_PARAMETER_REFRESH_SECONDS = 60 * 60
 # Numeric fields defined by DeviceRealtimeInfo in pygruenbeck_cloud 1.3.3.
 # Availability and units remain device-dependent.
 _REALTIME_NUMERIC_KEYS = (
@@ -230,8 +230,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
-        self._listen_task_running = False
-        self._ws_generation = 0
+        self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=self._poll_interval
         )
@@ -319,63 +318,47 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         )
 
     async def disconnect(self) -> None:
-        """Disconnect from API."""
+        """Close all owned connections, including during Home Assistant shutdown."""
         debug_snapshot("disconnect", lambda: {"http_only": self.http_only})
-        if self.http_only:
-            await self.api.close()
-        else:
-            await self.api.disconnect()
-
-    async def _reset_websocket(self, *, recreate_client: bool = True) -> None:
-        """Drop websocket state so the next update reconnects cleanly."""
-        self._ws_generation += 1
-
         if self.unsub:
             self.unsub()
             self.unsub = None
+        if not self.http_only:
+            await self._realtime_session.close()
+        await self.api.close()
 
-        self._listen_task_running = False
-        self.update_interval = UPDATE_INTERVAL_RETRY
-        debug_snapshot(
-            "WebSocket reset",
-            lambda: {
-                "generation": self._ws_generation,
-                "recreate_client": recreate_client,
-                "retry_interval_seconds": UPDATE_INTERVAL_RETRY.total_seconds(),
-            },
-        )
+    async def _refresh_websocket_realtime(self, device: Device) -> bool:
+        """Run an optional short session without invalidating successful HTTP data."""
+        if self.unsub is None:
 
-        old_api = self.api
-        old_device = old_api.device
+            async def close_websocket(_: Event) -> None:
+                """Close connections when Home Assistant stops."""
+                await self.disconnect()
 
-        try:
-            await old_api.disconnect()
-        except (ClientError, OSError, PyGruenbeckCloudError, RuntimeError) as err:
-            _LOGGER.debug(
-                "Disconnect during websocket reset failed: %s", type(err).__name__
+            self.unsub = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STOP, close_websocket
             )
-
-        if recreate_client:
-            # The library may leave its sessions open when disconnect fails
-            # or when the WebSocket is already disconnected.
-            for session in (
-                getattr(old_api, "_ws_session", None),
-                old_api.session if getattr(old_api, "_close_session", False) else None,
-            ):
-                if session is not None and not session.closed:
-                    try:
-                        await session.close()
-                        debug_snapshot("WebSocket reset", lambda: "old session closed")
-                    except (ClientError, OSError, RuntimeError) as err:
-                        _LOGGER.debug(
-                            "Closing old API session failed: %s", type(err).__name__
-                        )
-
-            # Recreate client: library disconnect() no-ops when the socket is already
-            # closed but the session can remain stuck, freezing updates (#199).
-            self.api = self._create_api()
-            if old_device is not None:
-                await self.api.set_device(old_device, init=False)
+        received = await self._realtime_session.refresh()
+        if not received:
+            # Some models only expose measurements in realtime/refresh. Do not
+            # discard those values merely because HTTP /update is unsupported.
+            previous = device.realtime
+            extras = extra_measurements(device)
+            await self._refresh_http_realtime(device)
+            for item in fields(DeviceRealtimeInfo):
+                if getattr(device.realtime, item.name) is None:
+                    setattr(device.realtime, item.name, getattr(previous, item.name))
+            if isinstance(device, ExtendedDevice):
+                current = device.additional_measurements
+                device.additional_measurements = replace(
+                    current,
+                    **{
+                        item.name: getattr(extras, item.name)
+                        for item in fields(current)
+                        if getattr(current, item.name) is None
+                    },
+                )
+        return received
 
     @callback
     def consume_pending_alerts(self) -> list[DeviceError]:
@@ -476,78 +459,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
         self._known_alert_keys = current_keys
 
-    @callback
-    def _listen_websocket(self) -> None:
-        """Listen to WebSocket updates."""
-        if self.http_only or self._listen_task_running:
-            return
-
-        self._listen_task_running = True
-        listen_generation = self._ws_generation
-
-        async def listen() -> None:
-            """Listen for state changes."""
-            try:
-                connected_started = monotonic()
-                debug_snapshot(
-                    "WebSocket connect", lambda: {"generation": listen_generation}
-                )
-                try:
-                    await self.api.connect()
-                    debug_snapshot(
-                        "WebSocket connected",
-                        lambda: {
-                            "generation": listen_generation,
-                            "elapsed_seconds": monotonic() - connected_started,
-                        },
-                    )
-                except (
-                    PyGruenbeckCloudError,
-                    PyGruenbeckCloudResponseStatusError,
-                ) as err:
-                    self.logger.warning(
-                        "WebSocket connect failed: %s", type(err).__name__
-                    )
-                    return
-
-                try:
-                    with observe_websocket():
-                        await self.api.listen(callback=self.async_set_updated_data)
-                except (
-                    ClientError,
-                    PyGruenbeckCloudConnectionClosedError,
-                    PyGruenbeckCloudConnectionError,
-                    PyGruenbeckCloudError,
-                    PyGruenbeckCloudResponseError,
-                    PyGruenbeckCloudResponseStatusError,
-                    TimeoutError,
-                ) as err:
-                    # HTTP polling still supplies data when the push channel drops.
-                    self.logger.warning(
-                        "WebSocket listen failed: %s", type(err).__name__
-                    )
-            finally:
-                # Only the active listen generation may reset shared state.
-                if listen_generation == self._ws_generation:
-                    await self._reset_websocket()
-                    if self._listeners and not self.hass.is_stopping:
-                        self._schedule_refresh()
-
-        async def close_websocket(_: Event) -> None:
-            """Close WebSocket connection."""
-            self.unsub = None
-            await self.api.disconnect()
-
-        # Clean disconnect WebSocket on Home Assistant shutdown
-        self.unsub = self.hass.bus.async_listen_once(
-            EVENT_HOMEASSISTANT_STOP, close_websocket
-        )
-
-        # Start listener
-        self.config_entry.async_create_background_task(
-            self.hass, listen(), "gruenbeck-cloud-listen"
-        )
-
     async def service_get_device_salt_measurements(
         self, call: ServiceCall
     ) -> ServiceResponse:
@@ -602,22 +513,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             self.data = await self.api.update_device_infos_parameters(data)
         except PyGruenbeckCloudUpdateParameterError as err:
             raise HomeAssistantError(err) from err
-
-    @callback
-    def async_set_updated_data(self, data: Device) -> None:
-        """Manually update data from WebSocket, avoid stopping refresh interval."""
-        self.data = data
-        self.last_update_success = True
-        self.update_interval = self._poll_interval
-        self._process_device_alerts(data)
-        if websocket_data_frame_observed():
-            self._debug_processed_data(data, "WebSocket callback")
-
-        self.logger.debug(
-            "Manually updated %s data",
-            self.name,
-        )
-        self.async_update_listeners()
 
     async def _refresh_measurement_history(self, now: float, today: date) -> None:
         """Refresh daily history on its own schedule."""
@@ -686,9 +581,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 lambda: {
                     "http_only": self.http_only,
                     "configured_interval_seconds": self._poll_interval.total_seconds(),
-                    "parameter_interval_seconds": _HTTP_PARAMETER_REFRESH_SECONDS
-                    if self.http_only
-                    else _PARAMETER_REFRESH_SECONDS,
+                    "parameter_interval_seconds": _PARAMETER_REFRESH_SECONDS,
                     "history_interval_seconds": _HISTORY_REFRESH_SECONDS,
                     "parameter_refresh_due": now >= self._next_parameter_refresh,
                     "history_refresh_due": now >= self._next_history_refresh
@@ -699,11 +592,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             )
             if now >= self._next_parameter_refresh:
                 device = await self.api.get_device_infos_parameters()
-                self._next_parameter_refresh = now + (
-                    _HTTP_PARAMETER_REFRESH_SECONDS
-                    if self.http_only
-                    else _PARAMETER_REFRESH_SECONDS
-                )
+                self._next_parameter_refresh = now + _PARAMETER_REFRESH_SECONDS
             self._process_device_alerts(device)
 
             if self.http_only:
@@ -719,29 +608,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 self._debug_poll_result(result, started, "HTTP-only")
                 return result
 
-            # Start listening to websocket at first time / after reset
-            if not self.api.connected and not self.unsub:
-                self._listen_websocket()
-            else:
-                try:
-                    await self.api.enter_sd()
-                    await self.api.refresh_sd()
-                    self.update_interval = self._poll_interval
-                except (
-                    PyGruenbeckCloudResponseStatusError,
-                    PyGruenbeckCloudConnectionError,
-                    PyGruenbeckCloudConnectionClosedError,
-                ) as err:
-                    self.logger.warning(
-                        "Realtime refresh failed, scheduling reconnect: %s",
-                        type(err).__name__,
-                    )
-                    await self._reset_websocket()
-                    self._debug_poll_result(device, started, "HTTP fallback")
-                    return device
-
-            self._debug_poll_result(device, started, "HTTP + WebSocket")
-            return device
+            received = await self._refresh_websocket_realtime(device)
+            self.update_interval = self._poll_interval
+            result = self.api.device or device
+            self._debug_poll_result(
+                result, started, "HTTP + WebSocket" if received else "HTTP fallback"
+            )
+            return result
         except PyGruenbeckCloudMissingAuthTokenError as err:
             self._debug_poll_failure(started, err)
             raise ConfigEntryAuthFailed(
@@ -759,7 +632,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 raise UpdateFailed(
                     f"HTTP polling failed: {type(err).__name__}"
                 ) from None
-            await self._reset_websocket()
+            await self._realtime_session.reset()
             raise UpdateFailed(
                 f"Unable to get data from API: {type(err).__name__}"
             ) from None
@@ -769,7 +642,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 raise UpdateFailed(
                     f"HTTP polling failed: {type(err).__name__}"
                 ) from None
-            await self._reset_websocket()
+            await self._realtime_session.reset()
             raise UpdateFailed(
                 f"Unable to get data from API: {type(err).__name__}"
             ) from None

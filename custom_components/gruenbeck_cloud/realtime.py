@@ -1,0 +1,228 @@
+"""Bounded realtime sessions inspired by upstream hagruenbeck_cloud PR #287."""
+from __future__ import annotations
+
+import asyncio
+from contextlib import suppress
+import json
+import logging
+from time import monotonic
+
+from aiohttp import WSMsgType
+from pygruenbeck_cloud import PyGruenbeckCloud
+from pygruenbeck_cloud.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+)
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .api_debug import observe_websocket
+from .runtime_debug import debug_snapshot
+
+_LOGGER = logging.getLogger(__name__)
+_SESSION_TIMEOUT = 10
+_RECONNECT_SECONDS = 55 * 60
+_MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
+
+
+class RealtimeSession:
+    """Collect a bounded sample while reusing an idle cloud connection."""
+
+    def __init__(
+        self, api: PyGruenbeckCloud, hass: HomeAssistant, entry: ConfigEntry
+    ) -> None:
+        """Keep session ownership separate from the coordinator's HTTP polling."""
+        self.api = api
+        self._hass = hass
+        self._entry = entry
+        self._lock = asyncio.Lock()
+        self._done = asyncio.Event()
+        self._task: asyncio.Task[None] | None = None
+        self._connected_at: float | None = None
+        self._types: set[str] = set()
+        self._received = False
+        self._active = False
+        self._closed = False
+
+    def _handle_frame(self, raw: str) -> None:
+        """Accept only validated device messages; never log raw exceptions."""
+        if not self._active:
+            return
+        device = self.api.device
+        if device is None:
+            return
+        try:
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            return
+        if (
+            not isinstance(data, dict)
+            or data.get("type") != API_WS_RESPONSE_TYPE_DATA
+            or data.get("target") not in API_WS_RESPONSE_TYPE_DATA_TARGETS
+        ):
+            return
+        arguments = data.get("arguments")
+        if (
+            not isinstance(arguments, list)
+            or not arguments
+            or not all(
+                isinstance(message, dict)
+                and message.get("id") == device.serial_number
+                for message in arguments
+            )
+            or not any(set(message) - {"id", "type"} for message in arguments)
+        ):
+            return
+        try:
+            device.update_from_ws_response(data)
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            _LOGGER.debug("Ignoring invalid realtime data: %s", type(err).__name__)
+            return
+        self._received = True
+        for message in arguments:
+            kind = message.get("type")
+            if isinstance(kind, str) and kind in _MESSAGE_TYPES:
+                self._types.add(kind)
+        if self._types >= _MESSAGE_TYPES:
+            self._done.set()
+
+    async def _listen(self) -> None:
+        """Drain SignalR messages without publishing outside a polling cycle."""
+        # The pinned library has no public interface for split SignalR frames.
+        socket = self.api._ws_client  # pylint: disable=protected-access
+        try:
+            with observe_websocket():
+                while socket is not None and not socket.closed:
+                    message = await socket.receive()
+                    if message.type == WSMsgType.TEXT:
+                        # Route diagnostics through the existing sanitized filter.
+                        self.api.logger.debug(
+                            "WebSocket Message received: %s", message.data
+                        )
+                        for raw in message.data.split("\x1e"):
+                            if raw.strip():
+                                self._handle_frame(raw)
+                    elif message.type in (
+                        WSMsgType.CLOSE,
+                        WSMsgType.CLOSED,
+                        WSMsgType.CLOSING,
+                        WSMsgType.ERROR,
+                        WSMsgType.BINARY,
+                    ):
+                        break
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            _LOGGER.debug("Realtime listener stopped: %s", type(err).__name__)
+        finally:
+            self._done.set()
+
+    async def _drop_connection(self) -> None:
+        """Cancel the reader and discard the socket's owned ClientSession."""
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        # disconnect() in 1.3.3 calls leave again and can skip closing a dead socket.
+        # Clear only the private WebSocket objects; retain the ordinary HTTP client.
+        # pylint: disable=protected-access
+        session = self.api._ws_session
+        self.api._ws_client = None
+        self.api._ws_session = None
+        # pylint: enable=protected-access
+        self._connected_at = None
+        if session is not None and not session.closed:
+            try:
+                async with asyncio.timeout(_SESSION_TIMEOUT):
+                    await session.close()
+            except Exception as err:  # pylint: disable=broad-exception-caught
+                _LOGGER.warning("Realtime socket cleanup failed: %s", type(err).__name__)
+
+    def _needs_connection(self) -> bool:
+        """Renew stale or disconnected sockets before a new session."""
+        return (
+            not self.api.connected
+            or self._task is None
+            or self._task.done()
+            or self._connected_at is None
+            or monotonic() - self._connected_at >= _RECONNECT_SECONDS
+        )
+
+    async def _attempt(self) -> tuple[bool, bool]:
+        """Run enter/refresh/wait/leave; return data received and leave success."""
+        if self._needs_connection():
+            await self._drop_connection()
+        self._types.clear()
+        self._received = False
+        self._done.clear()
+        self._active = True
+        started = monotonic()
+        left = False
+        try:
+            async with asyncio.timeout(_SESSION_TIMEOUT):
+                if self.api.connected:
+                    await self.api.enter_sd()
+                    await self.api.refresh_sd()
+                else:
+                    # connect() already sends enter and refresh in library 1.3.3.
+                    await self.api.connect()
+                    self._connected_at = monotonic()
+                    self._task = self._entry.async_create_background_task(
+                        self._hass, self._listen(), "gruenbeck-cloud-realtime"
+                    )
+                await self._done.wait()
+        except TimeoutError:
+            _LOGGER.debug("Realtime sample timed out")
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            _LOGGER.debug("Realtime session failed: %s", type(err).__name__)
+        finally:
+            # Even connect() can fail after enter; always attempt leave.
+            self._active = False
+            try:
+                async with asyncio.timeout(_SESSION_TIMEOUT):
+                    await self.api.leave_sd()
+                left = True
+            except Exception as err:  # pylint: disable=broad-exception-caught
+                _LOGGER.warning("Realtime leave failed: %s", type(err).__name__)
+            finally:
+                if not left:
+                    await self._drop_connection()
+                debug_snapshot(
+                    "realtime session",
+                    lambda: {
+                        "elapsed_seconds": monotonic() - started,
+                        "received_types": sorted(self._types),
+                        "received_data": self._received,
+                        "leave_succeeded": left,
+                    },
+                )
+        return self._received, left
+
+    async def refresh(self) -> bool:
+        """Retry once only when no valid message arrived and leave succeeded."""
+        async with self._lock:
+            if self._closed:
+                return False
+            try:
+                for _ in range(2):
+                    received, left = await self._attempt()
+                    if received:
+                        return True
+                    await self._drop_connection()
+                    if not left:
+                        break
+            except asyncio.CancelledError:
+                await self._drop_connection()
+                raise
+            return False
+
+    async def reset(self) -> None:
+        """Discard the socket after a failed HTTP poll."""
+        async with self._lock:
+            await self._drop_connection()
+
+    async def close(self) -> None:
+        """Stop the reader and prevent new realtime sessions on unload."""
+        async with self._lock:
+            self._closed = True
+            await self._drop_connection()
