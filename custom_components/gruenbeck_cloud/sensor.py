@@ -245,6 +245,17 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.realtime.next_service,
     ),
+    # Configured maintenance interval [days]
+    GruenbeckCloudEntityDescription(
+        key="maintenance_interval",
+        translation_key="maintenance_interval",
+        entity_registry_enabled_default=False,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        suggested_unit_of_measurement=UnitOfTime.DAYS,
+        device_class=SensorDeviceClass.DURATION,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: device.parameters.maintenance_interval,
+    ),
     # Remaining amount / time of current regeneration step
     GruenbeckCloudEntityDescription(
         key="regeneration_remaining_time",
