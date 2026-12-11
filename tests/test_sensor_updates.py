@@ -3,14 +3,20 @@ from datetime import date
 from unittest.mock import AsyncMock, Mock
 
 from pygruenbeck_cloud.const import DEVICE_SERIES
-from pygruenbeck_cloud.models import Device
+from pygruenbeck_cloud.models import Device, DeviceParameters
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
-from homeassistant.const import UnitOfMass, UnitOfVolume, UnitOfVolumeFlowRate
+from homeassistant.const import (
+    EntityCategory,
+    UnitOfMass,
+    UnitOfTime,
+    UnitOfVolume,
+    UnitOfVolumeFlowRate,
+)
 
 
 @pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
@@ -85,6 +91,22 @@ def test_daily_usage_default_enabled() -> None:
     for prefix in ("soft_water_quantity", "salt_consumption"):
         assert sensors[f"{prefix}_today"].entity_registry_enabled_default is False
         assert sensors[f"{prefix}_yesterday"].entity_registry_enabled_default is True
+
+
+@pytest.mark.parametrize("interval", [None, 0, 180, 365])
+def test_maintenance_interval(interval: int | None) -> None:
+    """Read the configured interval, including missing and zero values."""
+    device = Mock(spec=Device)
+    device.parameters = DeviceParameters(maintenance_interval=interval)
+    description = next(item for item in SENSORS if item.key == "maintenance_interval")
+    assert description.translation_key == "maintenance_interval"
+    assert description.native_unit_of_measurement == UnitOfTime.DAYS
+    assert description.suggested_unit_of_measurement == UnitOfTime.DAYS
+    assert description.device_class == SensorDeviceClass.DURATION
+    assert description.entity_category == EntityCategory.DIAGNOSTIC
+    assert description.entity_registry_enabled_default is False
+    assert description.state_class is None
+    assert description.value_fn(device) == interval
 
 
 def test_corrected_state_classes() -> None:

@@ -392,6 +392,9 @@
       "next_service": {
         "name": "Nächste Wartung"
       },
+      "maintenance_interval": {
+        "name": "Wartungsintervall"
+      },
       "regeneration_remaining_time": {
         "name": "Verbleibende Menge / Zeit der aktuellen Regenerationsstufe"
       },

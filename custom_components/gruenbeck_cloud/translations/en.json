@@ -244,6 +244,9 @@
       "next_service": {
         "name": "Next Service"
       },
+      "maintenance_interval": {
+        "name": "Maintenance interval"
+      },
       "raw_water": {
         "name": "Raw Water"
       },
