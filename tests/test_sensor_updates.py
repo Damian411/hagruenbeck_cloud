@@ -69,6 +69,24 @@ def test_corrected_units_all_series(series: str) -> None:
         assert sensors[f"salt_consumption_{day}"].value_fn(device) is None
 
 
+def test_suggested_display_units_and_precision() -> None:
+    """Prefer the app's display units without changing native values."""
+    sensors = {item.key: item for item in SENSORS}
+    for key in ("soft_water_quantity", "soft_water_quantity_2"):
+        assert sensors[key].suggested_unit_of_measurement == UnitOfVolume.CUBIC_METERS
+    for key in ("remaining_capacity_volume", "remaining_capacity_volume_2"):
+        assert sensors[key].suggested_unit_of_measurement == UnitOfVolume.LITERS
+    assert sensors["lime_retained"].suggested_display_precision == 0
+
+
+def test_daily_usage_default_enabled() -> None:
+    """Keep yesterday enabled and allow users to opt in to today's sensors."""
+    sensors = {item.key: item for item in SENSORS}
+    for prefix in ("soft_water_quantity", "salt_consumption"):
+        assert sensors[f"{prefix}_today"].entity_registry_enabled_default is False
+        assert sensors[f"{prefix}_yesterday"].entity_registry_enabled_default is True
+
+
 def test_corrected_state_classes() -> None:
     """Use corrected state classes without a statistics review option."""
     sensors = {item.key: item for item in SENSORS}

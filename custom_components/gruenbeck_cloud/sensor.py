@@ -99,6 +99,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="soft_water_quantity",
         translation_key="soft_water_quantity",
         native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        suggested_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity,
@@ -138,6 +139,8 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="soft_water_quantity_today",
         translation_key="soft_water_quantity_today",
+        # The cloud history may not contain the current day.
+        entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfVolume.LITERS,
         device_class=SensorDeviceClass.WATER,
         value_fn=lambda device: daily_usage_value(device.water, days_ago=0),
@@ -154,6 +157,8 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="salt_consumption_today",
         translation_key="salt_consumption_today",
+        # The cloud history may not contain the current day.
+        entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         value_fn=lambda device: daily_usage_value(device.salt, days_ago=0),
@@ -163,6 +168,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="remaining_capacity_volume",
         translation_key="remaining_capacity_volume",
         native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_unit_of_measurement=UnitOfVolume.LITERS,
         device_class=SensorDeviceClass.VOLUME_STORAGE,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_volume,
@@ -204,6 +210,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.KILOGRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=0,
         value_fn=lambda device: extra_measurements(device).lime_retained,
     ),
     GruenbeckCloudEntityDescription(
@@ -251,6 +258,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="soft_water_quantity_2",
         entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        suggested_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity_2,
@@ -271,6 +279,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         translation_key="remaining_capacity_volume_2",
         entity_registry_enabled_default=False,
         native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_unit_of_measurement=UnitOfVolume.LITERS,
         device_class=SensorDeviceClass.VOLUME_STORAGE,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda device: device.realtime.remaining_capacity_volume_2,
