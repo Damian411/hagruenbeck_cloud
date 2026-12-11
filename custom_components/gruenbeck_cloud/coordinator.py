@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import fields, replace
 from datetime import date, time, timedelta
 from functools import partial
 import logging
@@ -339,8 +340,24 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             )
         received = await self._realtime_session.refresh()
         if not received:
-            # A device may support HTTP measurements even when its socket fails.
+            # Some models only expose measurements in realtime/refresh. Do not
+            # discard those values merely because HTTP /update is unsupported.
+            previous = device.realtime
+            extras = extra_measurements(device)
             await self._refresh_http_realtime(device)
+            for item in fields(DeviceRealtimeInfo):
+                if getattr(device.realtime, item.name) is None:
+                    setattr(device.realtime, item.name, getattr(previous, item.name))
+            if isinstance(device, ExtendedDevice):
+                current = device.additional_measurements
+                device.additional_measurements = replace(
+                    current,
+                    **{
+                        item.name: getattr(extras, item.name)
+                        for item in fields(current)
+                        if getattr(current, item.name) is None
+                    },
+                )
         return received
 
     @callback
