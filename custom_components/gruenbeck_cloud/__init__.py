@@ -34,8 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
-        if coordinator.http_only:
-            await coordinator.disconnect()
+        await coordinator.disconnect()
         raise
 
     # Existing installs may lack unique_id (single-device path was broken before).
@@ -65,8 +64,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if isinstance(coordinator, GruenbeckCloudCoordinator):
             # Disconnect open connections
             await coordinator.disconnect()
-            if coordinator.unsub:
-                coordinator.unsub()
 
         del hass.data[DOMAIN][entry.entry_id]
 

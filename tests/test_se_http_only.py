@@ -207,6 +207,7 @@ async def test_poll_paths(
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
+    coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
     coordinator._refresh_http_realtime = lambda dev: (
         cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, dev)
     )
@@ -215,7 +216,7 @@ async def test_poll_paths(
     assert result is device
     api.get_device_infos_parameters.assert_awaited_once()
     coordinator._refresh_measurement_history.assert_awaited_once()
-    assert coordinator._next_parameter_refresh == 100 + (3600 if http_only else 1800)
+    assert coordinator._next_parameter_refresh == 3700
     if http_only:
         assert result.realtime.remaining_capacity_percentage == 38
         api.get_http_realtime.assert_awaited_once_with(device)
@@ -223,11 +224,10 @@ async def test_poll_paths(
         api.refresh_sd.assert_not_awaited()
         api.leave_sd.assert_not_awaited()
         api.connect.assert_not_awaited()
-        coordinator._listen_websocket.assert_not_called()
+        coordinator._refresh_websocket_realtime.assert_not_awaited()
     else:
         assert coordinator.update_interval == timedelta(minutes=30)
-        api.enter_sd.assert_awaited_once()
-        api.refresh_sd.assert_awaited_once()
+        coordinator._refresh_websocket_realtime.assert_awaited_once_with(device)
         api.get_http_realtime.assert_not_awaited()
     api.get_water_temperature.assert_not_awaited()
 
@@ -241,7 +241,7 @@ async def test_http_failure_clears_previous_sample() -> None:
     coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
     assert device.realtime.remaining_capacity_percentage is None
-    coordinator._reset_websocket.assert_not_called()
+    coordinator._realtime_session.reset.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -300,16 +300,9 @@ async def test_history_schedule_and_no_websocket(
     assert api.get_device_water_measurements.await_count == 3
     assert api.get_device_salt_measurements.await_count == 3
     assert coordinator.update_interval == timedelta(minutes=15)
-    coordinator._listen_websocket.assert_not_called()
+    coordinator._refresh_websocket_realtime.assert_not_called()
     api.enter_sd.assert_not_awaited()
     api.refresh_sd.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     api.close.assert_awaited_once()
 
-
-def test_push_restores_selected_interval() -> None:
-    """A WebSocket message must not reset a custom polling interval to six minutes."""
-    coordinator = Mock()
-    coordinator._poll_interval = timedelta(minutes=30)
-    cloud.GruenbeckCloudCoordinator.async_set_updated_data(coordinator, Mock())
-    assert coordinator.update_interval == timedelta(minutes=30)
