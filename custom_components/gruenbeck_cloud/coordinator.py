@@ -37,6 +37,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .alarm_diagnostics import log_alarm_diagnostics
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
@@ -122,6 +123,7 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
         self, device: Device, endpoint: str = ""
     ) -> Any:
         data = await super()._get_device_infos_request(device, endpoint)
+        log_alarm_diagnostics(endpoint, data)
         if endpoint == "" and isinstance(data, dict):
             data = data.copy()
             for key in ("startup", "startUp"):
