@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from custom_components.gruenbeck_cloud import alarm_diagnostics as diagnostics
-from custom_components.gruenbeck_cloud import coordinator as cloud
+from custom_components.gruenbeck_cloud import (
+    alarm_diagnostics as diagnostics,
+    coordinator as cloud,
+)
 
 
 @pytest.mark.parametrize("endpoint", ["", "update"])
@@ -41,6 +43,7 @@ def test_alarm_diagnostics_fields(
     args = caplog.records[0].args
     assert isinstance(args, tuple)
     source, snapshot = args
+    assert isinstance(snapshot, dict)
     assert source == ("device_info" if endpoint == "" else "/update")
     assert snapshot == {
         "estatus": 26,
@@ -82,7 +85,9 @@ def test_alarm_history_states(
         diagnostics.log_alarm_diagnostics("", data)
     args = caplog.records[0].args
     assert isinstance(args, tuple)
-    assert args[1]["errors"] == expected
+    snapshot = args[1]
+    assert isinstance(snapshot, dict)
+    assert snapshot["errors"] == expected
     assert "secret-" not in caplog.text
 
 
@@ -112,8 +117,14 @@ def test_invalid_alert_type(caplog: pytest.LogCaptureFixture) -> None:
         diagnostics.log_alarm_diagnostics("", data)
     args = caplog.records[0].args
     assert isinstance(args, tuple)
-    assert args[1]["errors"][0]["type"] == "<invalid>"
-    assert args[1]["errors"][0]["isResolved"] is False
+    snapshot = args[1]
+    assert isinstance(snapshot, dict)
+    errors = snapshot["errors"]
+    assert isinstance(errors, list)
+    alert = errors[0]
+    assert isinstance(alert, dict)
+    assert alert["type"] == "<invalid>"
+    assert alert["isResolved"] is False
     assert "secret-type" not in caplog.text
 
 
@@ -156,4 +167,6 @@ async def test_existing_request_is_reused(
     assert result == data
     args = caplog.records[0].args
     assert isinstance(args, tuple)
-    assert args[1]["estatus"] == 26
+    snapshot = args[1]
+    assert isinstance(snapshot, dict)
+    assert snapshot["estatus"] == 26
