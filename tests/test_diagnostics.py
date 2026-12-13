@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, call
 import attr
 from pygruenbeck_cloud import PyGruenbeckCloud
 from pygruenbeck_cloud.const import (
+    DEVICE_SERIES,
     DIAGNOSTIC_REDACTED,
     PARAM_NAME_PASSWORD,
     PARAM_NAME_USERNAME,
@@ -120,6 +121,170 @@ async def test_export_without_registry_device(monkeypatch: pytest.MonkeyPatch) -
     }
     api.get_diagnostics.assert_awaited_once_with()
     entities.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unique_id", [_SERIAL, None, "", " "])
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+async def test_redact_identifiers_without_registry_device(
+    unique_id: str | None, series: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Protect current and legacy entries even when the registry device is absent."""
+    device_id = f"{series}/{_SERIAL}"
+    entry_data = {
+        CONF_USERNAME: "secret-user",
+        CONF_PASSWORD: "secret-password",
+        CONF_DEVICE_ID: device_id,
+    }
+    entry = Mock(entry_id="entry", unique_id=unique_id, data=entry_data)
+    entry.as_dict.return_value = {
+        "data": deepcopy(entry_data),
+        "unique_id": unique_id,
+        "title": device_id.upper(),
+    }
+    cached = [
+        {
+            "status": "200",
+            "nested": {
+                f"none-{_SERIAL.upper()}": None,
+                f"empty-{_SERIAL}": "",
+                "values": [0, False, _SERIAL.upper(), (_SERIAL,), {_SERIAL}],
+            },
+            "response": base64.b64encode(
+                json.dumps(
+                    {"note": _SERIAL.upper(), "id": device_id, "value": 0}
+                ).encode()
+            ),
+        }
+    ]
+    before = deepcopy(cached)
+    entry_before = deepcopy(entry.as_dict.return_value)
+    api = Mock(device=None, get_diagnostics=AsyncMock(return_value=cached))
+    hass = Mock(data={DOMAIN: {"entry": Mock(api=api, data=None)}})
+    registry = Mock()
+    registry.async_get_device.return_value = None
+    monkeypatch.setattr(diagnostics.dr, "async_get", Mock(return_value=registry))
+    entities = Mock()
+    monkeypatch.setattr(diagnostics.er, "async_entries_for_device", entities)
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    assert "device" not in result
+    assert _SERIAL not in repr(result).lower()
+    assert "secret-user" not in repr(result)
+    assert "secret-password" not in repr(result)
+    assert result["entry"]["data"][CONF_DEVICE_ID] == REDACTED
+    assert result["entry"]["title"] == REDACTED
+    assert result["entry"]["unique_id"] == (
+        REDACTED if unique_id == _SERIAL else unique_id
+    )
+    record = result["coordinator"][0]
+    assert record["status"] == "200"
+    assert record["nested"] == {
+        f"none-{REDACTED}": None,
+        f"empty-{REDACTED}": "",
+        "values": [0, False, REDACTED, (REDACTED,), {REDACTED}],
+    }
+    assert json.loads(base64.b64decode(record["response"])) == {
+        "note": REDACTED,
+        "id": REDACTED,
+        "value": 0,
+    }
+    assert cached == before
+    assert entry.as_dict.return_value == entry_before
+    api.get_diagnostics.assert_awaited_once_with()
+    assert api.mock_calls == [call.get_diagnostics()]
+    entities.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["coordinator", "api", "registry"])
+async def test_legacy_serial_from_local_data(
+    source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use a known serial from local models or the registry, not a cloud query."""
+    device_id = "opaque-device-456"
+    entry = Mock(entry_id="entry", unique_id=None, data={CONF_DEVICE_ID: device_id})
+    entry.as_dict.return_value = {"data": dict(entry.data), "unique_id": None}
+    model = Mock(id=device_id, serial_number=_SERIAL)
+    api = Mock(
+        device=model if source == "api" else None,
+        get_diagnostics=AsyncMock(return_value=[{"note": _SERIAL.upper()}]),
+    )
+    coordinator = Mock(api=api, data=model if source == "coordinator" else None)
+    hass = Mock(data={DOMAIN: {"entry": coordinator}})
+    registry = Mock()
+    registry.async_get_device.return_value = (
+        RegistryDevice() if source == "registry" else None
+    )
+    monkeypatch.setattr(diagnostics.dr, "async_get", Mock(return_value=registry))
+    monkeypatch.setattr(diagnostics.er, "async_get", Mock())
+    monkeypatch.setattr(
+        diagnostics.er, "async_entries_for_device", Mock(return_value=[])
+    )
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    assert result["entry"]["unique_id"] is None
+    assert result["entry"]["data"][CONF_DEVICE_ID] == REDACTED
+    assert result["coordinator"] == [{"note": REDACTED}]
+    assert _SERIAL not in repr(result).lower()
+    assert device_id not in repr(result)
+    if source == "registry":
+        assert result["device"]["serial_number"] == REDACTED
+    else:
+        assert "device" not in result
+    assert api.mock_calls == [call.get_diagnostics()]
+
+
+@pytest.mark.asyncio
+async def test_missing_identifiers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Handle incomplete legacy entries without an empty replacement pattern."""
+    entry = Mock(entry_id="entry", unique_id="", data={})
+    entry.as_dict.return_value = {
+        "data": {CONF_USERNAME: "user", CONF_PASSWORD: "pass"},
+        "unique_id": "",
+    }
+    cached = [{"status": "200", "value": 0}]
+    api = Mock(device=None, get_diagnostics=AsyncMock(return_value=cached))
+    hass = Mock(data={DOMAIN: {"entry": Mock(api=api, data=None)}})
+    registry = Mock()
+    monkeypatch.setattr(diagnostics.dr, "async_get", registry)
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    assert result == {
+        "entry": {
+            "data": {CONF_USERNAME: REDACTED, CONF_PASSWORD: REDACTED},
+            "unique_id": "",
+        },
+        "coordinator": cached,
+    }
+    registry.assert_not_called()
+    assert api.mock_calls == [call.get_diagnostics()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", [b"not base64!", base64.b64encode(b"\xff")])
+async def test_invalid_cached_response(
+    response: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Do not export a cached response that cannot be inspected for identifiers."""
+    entry = Mock(entry_id="entry", unique_id=_SERIAL, data={CONF_DEVICE_ID: _SERIAL})
+    entry.as_dict.return_value = {"data": dict(entry.data), "unique_id": _SERIAL}
+    cached = [{"status": "200", "response": response}]
+    api = Mock(device=None, get_diagnostics=AsyncMock(return_value=cached))
+    hass = Mock(data={DOMAIN: {"entry": Mock(api=api, data=None)}})
+    registry = Mock()
+    registry.async_get_device.return_value = None
+    monkeypatch.setattr(diagnostics.dr, "async_get", Mock(return_value=registry))
+    monkeypatch.setattr(diagnostics.er, "async_get", Mock())
+
+    result = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
+
+    assert result["coordinator"] == [{"status": "200", "response": REDACTED}]
+    assert cached == [{"status": "200", "response": response}]
+    assert api.mock_calls == [call.get_diagnostics()]
 
 
 @pytest.mark.asyncio
