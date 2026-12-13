@@ -317,7 +317,10 @@ def test_coordinator_uses_same_safe_logger(http_only: bool) -> None:
     "path",
     [
         "/api/devices/secret-device/update",
-        "/api/devices/softliQ.SE/secret-device/update",
+        *(
+            f"/api/devices/{series}/secret-device/update"
+            for series in sorted(DEVICE_SERIES.values())
+        ),
     ],
 )
 async def test_real_library_http_request(

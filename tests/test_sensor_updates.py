@@ -136,14 +136,15 @@ def test_corrected_state_classes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_http_only_extras_and_failure() -> None:
+@pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
+async def test_http_only_extras_and_failure(series: str) -> None:
     """Use the existing update request and clear extras after a failed poll."""
     device = ExtendedDevice.wrap(
         Device(
             type=121,
             has_error=False,
             id="test-device",
-            series="softliQ.SE",
+            series=series,
             serial_number="test-serial",
             name="test",
             register=False,
@@ -166,4 +167,4 @@ async def test_http_only_extras_and_failure() -> None:
     assert after.lime_retained is None
     assert after.step2_flag is None
     assert after.salt_range_flag is None
-    coordinator._reset_websocket.assert_not_called()
+    coordinator._realtime_session.reset.assert_not_called()
