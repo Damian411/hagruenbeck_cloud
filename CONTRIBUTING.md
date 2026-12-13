@@ -56,6 +56,22 @@ Home Assistant instance running and already configured with the included
 [`configuration.yaml`](./config/configuration.yaml)
 file.
 
+## Automated regression tests
+
+Use a fresh, dedicated Python 3.14.10 virtual environment for functional tests; the existing lint dependencies remain separate. From the repository root:
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements/pytest.txt
+python -m pip check
+make test
+```
+
+The `make test` target runs the complete `tests/` suite, including asynchronous tests, with line and branch coverage and Python network sockets disabled (Unix-domain sockets remain available for the asyncio event loop). GitHub Actions additionally runs the tests in a Linux network namespace without external connectivity. No Grünbeck credentials or real devices are required. The CI job prints installed package versions for troubleshooting. The pinned direct dependencies do not constitute a complete transitive lockfile.
+
+`tox -e py314` is an alternative if tox is installed. The existing `make lint` target is independent of the functional test environment. Keep the library pin in `requirements/pytest.txt` aligned with `custom_components/gruenbeck_cloud/manifest.json` when updating the integration. A successful test run is not a substitute for testing on actual devices.
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under its MIT License.

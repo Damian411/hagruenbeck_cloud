@@ -4,7 +4,8 @@ all:
 	@echo ""
 	@echo "develop	       -- start Home Assistant Instance for Development"
 	@echo ""
-	@echo "test_setup      -- setup env for testing"
+	@echo "test_setup      -- setup env for linting"
+	@echo "test            -- run functional regression tests"
 	@echo ""
 	@echo "pre-commit      -- run pre-commit tests"
 	@echo ""
@@ -24,3 +25,7 @@ pre-commit: test_setup
 
 lint: pre-commit
 
+.PHONY: test
+test:
+	python -m pytest --strict-config --strict-markers --disable-socket --allow-unix-socket \
+		--cov=custom_components.gruenbeck_cloud --cov-branch --cov-report=term-missing -ra tests

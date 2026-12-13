@@ -276,6 +276,12 @@ If you change the operation mode and nothing changes, check if the App shows the
 
 Water hardness unit is currently hardcoded to be shown in HA as °dH, but it's only a suffix nothing is being recalculated if you have a different unit in your installation. 
 
+# Automated regression tests
+
+GitHub Actions runs the complete `tests/` suite on pull requests targeting `main`, pushes to `main` and manual workflow runs. The dedicated workflow uses Python 3.14.10, Home Assistant 2026.12.2 and the library version declared in the integration manifest. The tests use simulated cloud responses, do not require credentials and run with network access blocked. Line and branch coverage are reported in the CI log without a minimum coverage threshold. These tests complement, but do not replace, validation on real devices.
+
+For local execution and the separate test dependencies, see [Contributing](CONTRIBUTING.md#automated-regression-tests).
+
 # Legal notice
 This is a personal project and isn't in any way affiliated with, sponsored or endorsed by [Grünbeck](https://www.gruenbeck.com/).
 
