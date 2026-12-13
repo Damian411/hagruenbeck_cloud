@@ -9,6 +9,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import ERROR_CODE_SALT_SUPPLY_LOW
 
+_DAILY_USAGE_LIMIT = 7
+
 
 def unresolved_errors(device: Device) -> list[DeviceError]:
     """Return unresolved device errors/warnings."""
@@ -33,6 +35,19 @@ def has_salt_supply_low(device: Device) -> bool:
 def alert_key(error: DeviceError) -> tuple[int, str, str]:
     """Stable key for a device alert."""
     return (error.error_code, error.date.isoformat(), error.message)
+
+
+def recent_daily_usage(
+    entries: list[DailyUsageEntry] | None,
+) -> list[dict[str, str | int]] | None:
+    """Expose at most seven recent entries without changing the full history."""
+    if entries is None:
+        return None
+    recent = sorted(entries, key=lambda entry: entry.date, reverse=True)
+    return [
+        {"date": entry.date.isoformat(), "value": entry.value}
+        for entry in recent[:_DAILY_USAGE_LIMIT]
+    ]
 
 
 def daily_usage_value(

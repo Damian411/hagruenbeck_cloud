@@ -35,7 +35,7 @@ from homeassistant.helpers.typing import StateType
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
 from .extra_measurements import extra_measurements
-from .helpers import daily_usage_value
+from .helpers import daily_usage_value, recent_daily_usage
 from .models import GruenbeckCloudEntity
 from .runtime_debug import debug_snapshot, sensor_snapshot
 
@@ -103,11 +103,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity,
-        extra_attr_fn=lambda device: {
-            "daily_usage": [daily.to_dict() for daily in device.water]  # type: ignore[attr-defined]  # noqa: E501
-            if device.water is not None
-            else None
-        },
+        extra_attr_fn=lambda device: {"daily_usage": recent_daily_usage(device.water)},
     ),
     # Regeneration counter
     GruenbeckCloudEntityDescription(
@@ -198,11 +194,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.salt_consumption,
-        extra_attr_fn=lambda device: {
-            "daily_usage": [daily.to_dict() for daily in device.salt]  # type: ignore[attr-defined]  # noqa: E501
-            if device.salt is not None
-            else None
-        },
+        extra_attr_fn=lambda device: {"daily_usage": recent_daily_usage(device.salt)},
     ),
     GruenbeckCloudEntityDescription(
         key="lime_retained",

@@ -67,8 +67,7 @@ class RealtimeSession:
             not isinstance(arguments, list)
             or not arguments
             or not all(
-                isinstance(message, dict)
-                and message.get("id") == device.serial_number
+                isinstance(message, dict) and message.get("id") == device.serial_number
                 for message in arguments
             )
             or not any(set(message) - {"id", "type"} for message in arguments)
@@ -136,7 +135,9 @@ class RealtimeSession:
                 async with asyncio.timeout(_SESSION_TIMEOUT):
                     await session.close()
             except Exception as err:  # pylint: disable=broad-exception-caught
-                _LOGGER.warning("Realtime socket cleanup failed: %s", type(err).__name__)
+                _LOGGER.warning(
+                    "Realtime socket cleanup failed: %s", type(err).__name__
+                )
 
     def _needs_connection(self) -> bool:
         """Renew stale or disconnected sockets before a new session."""

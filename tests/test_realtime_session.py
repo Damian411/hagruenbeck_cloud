@@ -47,9 +47,7 @@ def session() -> realtime.RealtimeSession:
     return realtime.RealtimeSession(api, Mock(), entry)
 
 
-def _connect_with_frames(
-    session: realtime.RealtimeSession, frames: list[str]
-) -> None:
+def _connect_with_frames(session: realtime.RealtimeSession, frames: list[str]) -> None:
     """Open a simulated socket with a blocking idle receive."""
     queue: asyncio.Queue[Mock] = asyncio.Queue()
     for frame in frames:
@@ -134,8 +132,12 @@ async def test_missing_data_retries_once(
 @pytest.mark.asyncio
 async def test_failed_enter_and_leave(session: realtime.RealtimeSession) -> None:
     """HTTP 500 on either command stays isolated and cannot start another session."""
-    cast(Mock, session.api).connect.side_effect = PyGruenbeckCloudResponseStatusError("500")
-    cast(Mock, session.api).leave_sd.side_effect = PyGruenbeckCloudResponseStatusError("500")
+    cast(Mock, session.api).connect.side_effect = PyGruenbeckCloudResponseStatusError(
+        "500"
+    )
+    cast(Mock, session.api).leave_sd.side_effect = PyGruenbeckCloudResponseStatusError(
+        "500"
+    )
     try:
         assert await session.refresh() is False
         cast(Mock, session.api).connect.assert_awaited_once()

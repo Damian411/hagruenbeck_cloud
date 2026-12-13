@@ -18,7 +18,6 @@ from pygruenbeck_cloud.const import (
     API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
 )
 from pygruenbeck_cloud.exceptions import (
-    PyGruenbeckCloudConnectionClosedError,
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
     PyGruenbeckCloudMissingAuthTokenError,

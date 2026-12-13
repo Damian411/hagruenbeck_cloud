@@ -1,8 +1,9 @@
-"""Regression tests for the experimental HTTP-only polling path."""
+"""Regression tests for HTTP-only polling."""
 from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock
 
-from pygruenbeck_cloud.models import DeviceRealtimeInfo
+from pygruenbeck_cloud.const import DEVICE_SERIES
+from pygruenbeck_cloud.models import Device, DeviceRealtimeInfo
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud
@@ -10,6 +11,20 @@ from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
     _async_remove_legacy_temperature_entity,
 )
+
+
+@pytest.fixture(params=sorted(DEVICE_SERIES.values()))
+def device(request: pytest.FixtureRequest) -> Device:
+    """Exercise the actual shared device model for every supported series."""
+    return Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=request.param,
+        serial_number="test-serial",
+        name="test",
+        register=False,
+    )
 
 
 @pytest.mark.parametrize(
@@ -36,7 +51,6 @@ def test_poll_interval(value: object, expected: int) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("series", ["softliQ.SE", "softliQ.D"])
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [
@@ -50,14 +64,12 @@ def test_poll_interval(value: object, expected: int) -> None:
     ],
 )
 async def test_empty_startup_dates(
-    series: str,
+    device: Device,
     payload: dict[str, str],
     expected: dict[str, str | None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Normalize both date keys irrespective of device series."""
-    device = Mock(water=None, salt=None)
-    device.is_softliq_se.return_value = series == "softliQ.SE"
     original = payload.copy()
     request = AsyncMock(return_value=payload)
     monkeypatch.setattr(cloud.PyGruenbeckCloud, "_get_device_infos_request", request)
@@ -122,7 +134,7 @@ def test_other_device_measurements() -> None:
     assert result.current_chlorine == 3
 
 
-def test_decode_se_update() -> None:
+def test_decode_http_update() -> None:
     """Decode known fields, preserving raw units and ignoring metadata."""
     result = cloud._realtime_from_update(
         {
@@ -166,25 +178,10 @@ async def test_single_update_request() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("http_only", [True, False])
-@pytest.mark.parametrize(
-    "series",
-    [
-        "softliQ.SE",
-        "softliQ.SD",
-        "softliQ.C",
-        "softliQ.LB",
-        "exaliQ",
-        "pureliQ",
-        "spaliQ",
-    ],
-)
 async def test_poll_paths(
-    http_only: bool, series: str, monkeypatch: pytest.MonkeyPatch
+    http_only: bool, device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """HTTP-only returns current data without opening a realtime session."""
-    device = Mock()
-    device.is_softliq_se.return_value = series == "softliQ.SE"
-    device.realtime = DeviceRealtimeInfo()
     api = Mock(
         device=device,
         connected=True,
@@ -305,4 +302,3 @@ async def test_history_schedule_and_no_websocket(
     api.refresh_sd.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     api.close.assert_awaited_once()
-
