@@ -1,7 +1,19 @@
 """Exercise configuration and options flows with simulated cloud authentication."""
+import asyncio
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
+from aiohttp import ClientError, ClientSession, TCPConnector
+from aiohttp.resolver import ThreadedResolver
+from marshmallow import ValidationError
+from pygruenbeck_cloud import PyGruenbeckCloud
+from pygruenbeck_cloud.exceptions import (
+    PyGruenbeckCloudConnectionError,
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudResponseStatusError,
+)
 import pytest
 import voluptuous as vol
 
@@ -38,7 +50,11 @@ def flow() -> flows.ConfigFlow:
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Replace only the cloud boundary, not the integration's flow methods."""
-    api = Mock(login=AsyncMock(return_value=True), get_devices=AsyncMock())
+    api = Mock(
+        login=AsyncMock(return_value=True),
+        get_devices=AsyncMock(),
+        close=AsyncMock(),
+    )
     monkeypatch.setattr(flows, "PyGruenbeckCloud", Mock(return_value=api))
     return api
 
@@ -53,6 +69,7 @@ async def test_initial_form(flow: flows.ConfigFlow, api: Mock) -> None:
     assert cast(vol.Schema, result["data_schema"])(CREDENTIALS) == CREDENTIALS
     api.login.assert_not_awaited()
     api.get_devices.assert_not_awaited()
+    api.close.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -76,6 +93,7 @@ async def test_device_selection(flow: flows.ConfigFlow, api: Mock, count: int) -
     assert flow.unique_id == selected.serial_number
     api.login.assert_awaited_once_with()
     api.get_devices.assert_awaited_once_with()
+    api.close.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -87,6 +105,7 @@ async def test_duplicate_device(flow: flows.ConfigFlow, api: Mock) -> None:
     with pytest.raises(AbortFlow) as exc:
         await flow.async_step_user(CREDENTIALS.copy())
     assert exc.value.reason == "already_configured"
+    api.close.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -115,6 +134,7 @@ async def test_login_errors(
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": expected}
+    api.close.assert_awaited_once_with()
     if not login_ok:
         api.get_devices.assert_not_awaited()
 
@@ -151,6 +171,7 @@ async def test_reauthentication(
         entries.async_update_entry.assert_not_called()
         entries.async_schedule_reload.assert_not_called()
     assert entry.data == old_data
+    api.close.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -201,3 +222,197 @@ async def test_options_preserve_existing_settings(mode: str, minutes: str) -> No
         CONF_ALARM_NOTIFICATIONS: True,
     }
     assert flow._entry.options == original
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["login", "get_devices"])
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (PyGruenbeckCloudConnectionError, "cannot_connect"),
+        (PyGruenbeckCloudError, "cannot_connect"),
+        (PyGruenbeckCloudResponseError, "cannot_connect"),
+        (PyGruenbeckCloudResponseStatusError, "cannot_connect"),
+        (ClientError, "cannot_connect"),
+        (ValidationError, "cannot_connect"),
+        (ValueError, "cannot_connect"),
+        (TimeoutError, "cannot_connect_timeout"),
+        (PyGruenbeckCloudMissingAuthTokenError, "invalid_auth"),
+        (RuntimeError, "unknown"),
+    ],
+)
+async def test_discovery_errors_close_client(
+    flow: flows.ConfigFlow,
+    api: Mock,
+    step: str,
+    error: type[Exception],
+    expected: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Close on either failure path and never log raw exception details."""
+    getattr(api, step).side_effect = error("synthetic-secret-error")
+    result = await flow.async_step_user(CREDENTIALS.copy())
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": expected}
+    api.close.assert_awaited_once_with()
+    assert "synthetic-secret-error" not in caplog.text
+    if step == "login":
+        api.get_devices.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["login", "get_devices"])
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+async def test_cancelled_discovery_closes_client(
+    flow: flows.ConfigFlow, api: Mock, step: str, cleanup_fails: bool
+) -> None:
+    """An actual task cancellation must still attempt cleanup and propagate."""
+    started = asyncio.Event()
+    pending = asyncio.Event()
+
+    async def block() -> None:
+        """Suspend the simulated cloud request until the flow is cancelled."""
+        started.set()
+        await pending.wait()
+
+    getattr(api, step).side_effect = block
+    if cleanup_fails:
+        api.close.side_effect = RuntimeError("synthetic-cleanup-error")
+    task = asyncio.create_task(flow.get_devices(CREDENTIALS.copy()))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        api.close.assert_awaited_once_with()
+    finally:
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("login_ok", "discovery_error", "expected"),
+    [
+        (True, None, "cannot_connect"),
+        (False, None, "invalid_auth"),
+        (True, TimeoutError, "cannot_connect_timeout"),
+        (True, RuntimeError, "unknown"),
+    ],
+)
+async def test_cleanup_error_preserves_primary_error(
+    flow: flows.ConfigFlow,
+    api: Mock,
+    login_ok: bool,
+    discovery_error: type[Exception] | None,
+    expected: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Do not mask the primary failure or report success after failed cleanup."""
+    api.login.return_value = login_ok
+    api.get_devices.return_value = [Mock(id="device", serial_number="serial")]
+    api.get_devices.side_effect = discovery_error
+    api.close.side_effect = RuntimeError("synthetic-cleanup-secret")
+    result = await flow.async_step_user(CREDENTIALS.copy())
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": expected}
+    api.close.assert_awaited_once_with()
+    assert "synthetic-cleanup-secret" not in caplog.text
+    assert "Discovery client cleanup failed: RuntimeError" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("login_ok", [True, False])
+async def test_real_library_owned_http_session_closed(
+    flow: flows.ConfigFlow, monkeypatch: pytest.MonkeyPatch, login_ok: bool
+) -> None:
+    """Use a real aiohttp session and the pinned client's actual close method."""
+    client = PyGruenbeckCloud(username="test-user", password="test-password")
+    device = Mock(id="device", serial_number="serial")
+    monkeypatch.setattr(client, "login", AsyncMock(return_value=login_ok))
+    monkeypatch.setattr(client, "get_devices", AsyncMock(return_value=[device]))
+    monkeypatch.setattr(flows, "PyGruenbeckCloud", Mock(return_value=client))
+    # Model the session ownership established by the library's HTTP request.
+    # The outer context guarantees cleanup even when testing the original bug.
+    async with ClientSession(
+        connector=TCPConnector(resolver=ThreadedResolver())
+    ) as session:
+        client.session = session
+        client._close_session = True
+        if login_ok:
+            assert await flow.get_devices(CREDENTIALS.copy()) == [device]
+        else:
+            with pytest.raises(flows.InvalidAuth):
+                await flow.get_devices(CREDENTIALS.copy())
+        assert session.closed
+        assert not client.connected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_listener", [True, False])
+@pytest.mark.parametrize("credentials_changed", [True, False])
+async def test_reauth_schedules_only_one_reload(
+    flow: flows.ConfigFlow,
+    api: Mock,
+    has_listener: bool,
+    credentials_changed: bool,
+) -> None:
+    """Use the registered reload listener or an explicit reload, never both."""
+    old_data = {**CREDENTIALS, CONF_DEVICE_ID: "device"}
+    entry = Mock(
+        entry_id="entry",
+        data=old_data,
+        update_listeners=[Mock()] if has_listener else [],
+    )
+    entries = cast(Mock, flow.hass.config_entries)
+    entries.async_get_entry.return_value = entry
+    flow.context = {"source": SOURCE_REAUTH, "entry_id": "entry"}
+    await flow.async_step_reauth(old_data)
+    api.get_devices.return_value = [Mock(id="device")]
+    credentials = CREDENTIALS.copy()
+    if credentials_changed:
+        credentials[CONF_PASSWORD] = "new-password"
+    # HA fires the entry listener only when async_update_entry changes data.
+    entries.async_update_entry.return_value = credentials_changed
+    result = await flow.async_step_reauth_confirm(credentials)
+    assert result["reason"] == "reauth_successful"
+    entries.async_update_entry.assert_called_once()
+    assert entries.async_update_entry.call_args.kwargs["data"] == {
+        **credentials,
+        CONF_DEVICE_ID: "device",
+    }
+    if has_listener and credentials_changed:
+        entries.async_schedule_reload.assert_not_called()
+    else:
+        entries.async_schedule_reload.assert_called_once_with("entry")
+    api.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [PyGruenbeckCloudConnectionError, RuntimeError])
+async def test_reauth_failure_preserves_credentials(
+    flow: flows.ConfigFlow,
+    api: Mock,
+    error: type[Exception],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Failed reauthentication must neither update nor reload the entry."""
+    old_data = {**CREDENTIALS, CONF_DEVICE_ID: "device"}
+    entry = Mock(entry_id="entry", data=old_data, update_listeners=[])
+    entries = cast(Mock, flow.hass.config_entries)
+    entries.async_get_entry.return_value = entry
+    flow.context = {"source": SOURCE_REAUTH, "entry_id": "entry"}
+    await flow.async_step_reauth(old_data)
+    api.login.side_effect = error("synthetic-reauth-secret")
+    result = await flow.async_step_reauth_confirm(
+        {CONF_USERNAME: "new-user", CONF_PASSWORD: "new-password"}
+    )
+    expected = "unknown" if error is RuntimeError else "cannot_connect"
+    assert result["errors"] == {"base": expected}
+    api.close.assert_awaited_once_with()
+    entries.async_update_entry.assert_not_called()
+    entries.async_schedule_reload.assert_not_called()
+    assert entry.data == old_data
+    assert "synthetic-reauth-secret" not in caplog.text

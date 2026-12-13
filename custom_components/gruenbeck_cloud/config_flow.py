@@ -4,7 +4,16 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from aiohttp import ClientError
+from marshmallow import ValidationError
 from pygruenbeck_cloud import PyGruenbeckCloud
+from pygruenbeck_cloud.exceptions import (
+    PyGruenbeckCloudConnectionError,
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudResponseStatusError,
+)
 from pygruenbeck_cloud.models import Device
 import voluptuous as vol
 
@@ -71,8 +80,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect_timeout"
             except NoDevicesFound:
                 errors["base"] = "no_devices"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception")
+            except Exception as err:  # pylint: disable=broad-except
+                _LOGGER.warning(
+                    "Unexpected configuration error: %s", type(err).__name__
+                )
                 errors["base"] = "unknown"
             else:
                 self.config_data = user_input
@@ -152,17 +163,27 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect_timeout"
             except (NoDevicesFound, ReauthDeviceNotFound):
                 errors["base"] = "reauth_device_not_found"
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Unexpected exception during reauth")
+            except Exception as err:  # pylint: disable=broad-except
+                _LOGGER.warning(
+                    "Unexpected reauthentication error: %s", type(err).__name__
+                )
                 errors["base"] = "unknown"
             else:
-                return self.async_update_reload_and_abort(
-                    self._reauth_entry,
-                    data_updates={
-                        CONF_USERNAME: user_input[CONF_USERNAME],
-                        CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    },
+                entry = self._reauth_entry
+                credentials = {
+                    CONF_USERNAME: user_input[CONF_USERNAME],
+                    CONF_PASSWORD: user_input[CONF_PASSWORD],
+                }
+                # A changed entry fires its existing reload listener. Do not
+                # schedule a second reload; unchanged or unloaded entries still
+                # need an explicit reload after successful authentication.
+                reload_from_listener = bool(entry.update_listeners) and any(
+                    entry.data.get(key) != value for key, value in credentials.items()
                 )
+                result = self.async_update_and_abort(entry, data_updates=credentials)
+                if not reload_from_listener:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return result
 
         username = ""
         if self._reauth_entry is not None:
@@ -196,29 +217,50 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
             api.logger = API_LOGGER
 
-            # Test Login credentials
-            if not await api.login():
-                msg = "Unable to login to Grünbeck Cloud"
-                raise InvalidAuth(msg)
+            completed = False
+            try:
+                if not await api.login():
+                    msg = "Unable to login to Grünbeck Cloud"
+                    raise InvalidAuth(msg)
 
-            devices = await api.get_devices()
-            _LOGGER.debug("Got %d Devices", len(devices))
-            if len(devices) == 0:
-                msg = "Unable to find devices"
-                raise NoDevicesFound(msg)
+                devices = await api.get_devices()
+                _LOGGER.debug("Got %d Devices", len(devices))
+                if not devices:
+                    msg = "Unable to find devices"
+                    raise NoDevicesFound(msg)
+                completed = True
+                return devices
+            finally:
+                try:
+                    await api.close()
+                except Exception as err:  # pylint: disable=broad-except
+                    # Preserve the original failure or cancellation. A failed
+                    # cleanup after success must not create a config entry.
+                    _LOGGER.warning(
+                        "Discovery client cleanup failed: %s", type(err).__name__
+                    )
+                    if completed:
+                        raise CannotConnect from None
 
         except TimeoutError as err:
-            _LOGGER.warning(err)
+            _LOGGER.warning("Discovery timed out: %s", type(err).__name__)
             raise CannotConnectTimeout from err
-        except (IndexError, KeyError) as err:
-            _LOGGER.warning(err)
+        except PyGruenbeckCloudMissingAuthTokenError as err:
+            raise InvalidAuth from err
+        except (
+            ClientError,
+            ConnectionError,
+            IndexError,
+            KeyError,
+            PyGruenbeckCloudConnectionError,
+            PyGruenbeckCloudError,
+            PyGruenbeckCloudResponseError,
+            PyGruenbeckCloudResponseStatusError,
+            ValidationError,
+            ValueError,
+        ) as err:
+            _LOGGER.warning("Discovery failed: %s", type(err).__name__)
             raise CannotConnect from err
-        except ConnectionRefusedError as err:
-            _LOGGER.warning(err)
-            raise CannotConnect from err
-
-        # Return info that you want to store in the config entry.
-        return devices
 
 
 class GruenbeckOptionsFlow(config_entries.OptionsFlow):
