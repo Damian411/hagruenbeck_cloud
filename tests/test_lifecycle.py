@@ -9,7 +9,6 @@ from pygruenbeck_cloud.const import (
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
     DEVICE_SERIES,
 )
-
 from pygruenbeck_cloud.exceptions import (
     PyGruenbeckCloudMissingAuthTokenError,
     PyGruenbeckCloudResponseStatusError,
