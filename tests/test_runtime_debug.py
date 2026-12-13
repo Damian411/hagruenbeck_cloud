@@ -136,6 +136,7 @@ async def test_poll_plan_does_not_change_api_calls(
         _next_history_refresh=0.0,
         _history_date=None,
         _refresh_http_realtime=AsyncMock(),
+        _refresh_websocket_realtime=AsyncMock(return_value=True),
         _refresh_measurement_history=AsyncMock(),
     )
     with caplog.at_level(debug_level, logger=runtime_debug.__name__):
@@ -146,12 +147,12 @@ async def test_poll_plan_does_not_change_api_calls(
     coordinator._refresh_measurement_history.assert_awaited_once()
     if http_only:
         coordinator._refresh_http_realtime.assert_awaited_once_with(device)
+        coordinator._refresh_websocket_realtime.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
     else:
         coordinator._refresh_http_realtime.assert_not_awaited()
-        api.enter_sd.assert_awaited_once()
-        api.refresh_sd.assert_awaited_once()
+        coordinator._refresh_websocket_realtime.assert_awaited_once_with(device)
     assert ("Runtime diagnostics [poll plan]" in caplog.text) == (
         debug_level == logging.DEBUG
     )
