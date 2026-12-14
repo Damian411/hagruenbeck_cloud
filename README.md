@@ -187,6 +187,8 @@ The workflow sets the manifest version in the ZIP to the release tag without cha
 
 If Home Assistant requests reauthentication, enter the new credentials in the repair prompt. The selected device must be accessible with those credentials.
 
+Initial setup and reauthentication close their temporary cloud client after device discovery, including failed or cancelled attempts. Connection and response failures use the existing connection error messages; unexpected errors log only the exception type. Successful reauthentication reloads the configured entry once, without changing its device or existing options.
+
 ## Alerts and persistent notifications
 
 The `device_alert` entity and the `gruenbeck_cloud_device_alert` event report newly detected unresolved warnings and errors. The event entity is unknown until it receives an alert. Alerts already open at startup are recorded as the initial state, so they do not fire a new event on every reload.
