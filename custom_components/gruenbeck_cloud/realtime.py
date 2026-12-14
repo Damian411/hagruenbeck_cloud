@@ -2,16 +2,26 @@
 from __future__ import annotations
 
 import asyncio
+from asyncio import sleep
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 import json
 import logging
 from time import monotonic
 
-from aiohttp import WSMsgType
+from aiohttp import ClientError, WSMsgType
+from marshmallow import ValidationError
 from pygruenbeck_cloud import PyGruenbeckCloud
 from pygruenbeck_cloud.const import (
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
+)
+from pygruenbeck_cloud.exceptions import (
+    PyGruenbeckCloudConnectionError,
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudResponseStatusError,
 )
 
 from homeassistant.config_entries import ConfigEntry
@@ -22,8 +32,91 @@ from .runtime_debug import debug_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
+HTTP_REALTIME_REQUEST_TIMEOUT = 10
+_HTTP_REALTIME_WAIT_SECONDS = 10
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
+
+
+class HttpRealtimeSession:
+    """Request a short realtime sample without opening a WebSocket."""
+
+    def __init__(self, api: PyGruenbeckCloud) -> None:
+        """Serialize sessions and coordinate cleanup with disconnect."""
+        self.api = api
+        self._lock = asyncio.Lock()
+        self._closed = False
+
+    async def refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
+        """Request realtime data, then read /update exactly once when possible."""
+        async with self._lock:
+            if self._closed:
+                raise PyGruenbeckCloudError("HTTP realtime session is closed")
+            return await self._refresh(read_update)
+
+    async def _refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
+        """Return whether enter/refresh succeeded, not whether data is fresh."""
+        started = monotonic()
+        stage = "enter"
+        refreshed = False
+        waited = False
+        left = False
+        try:
+            try:
+                async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                    await self.api.enter_sd()
+                stage = "refresh"
+                async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                    await self.api.refresh_sd()
+                refreshed = True
+            except PyGruenbeckCloudMissingAuthTokenError:
+                raise
+            except (
+                ClientError,
+                PyGruenbeckCloudConnectionError,
+                PyGruenbeckCloudError,
+                PyGruenbeckCloudResponseError,
+                PyGruenbeckCloudResponseStatusError,
+                TimeoutError,
+                ValidationError,
+                ValueError,
+                TypeError,
+            ) as err:
+                _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
+            finally:
+                # Even a failed or cancelled enter may have reached the server.
+                # Attempt leave before waiting or reading, without masking errors.
+                try:
+                    async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                        await self.api.leave_sd()
+                    left = True
+                except Exception as err:  # pylint: disable=broad-exception-caught
+                    _LOGGER.warning(
+                        "HTTP realtime leave failed: %s", type(err).__name__
+                    )
+            if refreshed:
+                await sleep(_HTTP_REALTIME_WAIT_SECONDS)
+                waited = True
+            # Read once after cleanup, even if a control request failed.
+            # Never retry realtime or open a socket in this poll.
+            await read_update()
+            return refreshed
+        finally:
+            debug_snapshot(
+                "HTTP realtime session",
+                lambda: {
+                    "elapsed_seconds": monotonic() - started,
+                    "refresh_succeeded": refreshed,
+                    "wait_seconds": _HTTP_REALTIME_WAIT_SECONDS,
+                    "wait_completed": waited,
+                    "leave_succeeded": left,
+                },
+            )
+
+    async def close(self) -> None:
+        """Wait for in-flight session cleanup before closing the API client."""
+        async with self._lock:
+            self._closed = True
 
 
 class RealtimeSession:
