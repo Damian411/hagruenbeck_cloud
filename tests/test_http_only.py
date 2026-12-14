@@ -207,7 +207,9 @@ async def test_poll_paths(
     coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, dev, **kwargs)
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, dev, **kwargs
+        )
     )
     wait = AsyncMock()
     monkeypatch.setattr(realtime, "sleep", wait)
@@ -287,7 +289,9 @@ async def test_history_schedule_and_no_websocket(
     coordinator._history_date = None
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, dev, **kwargs)
+        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, dev, **kwargs
+        )
     )
     monkeypatch.setattr(realtime, "sleep", AsyncMock())
     coordinator._refresh_measurement_history = lambda now, today: (

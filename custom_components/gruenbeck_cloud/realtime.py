@@ -91,7 +91,9 @@ class HttpRealtimeSession:
                         await self.api.leave_sd()
                     left = True
                 except Exception as err:  # pylint: disable=broad-exception-caught
-                    _LOGGER.warning("HTTP realtime leave failed: %s", type(err).__name__)
+                    _LOGGER.warning(
+                        "HTTP realtime leave failed: %s", type(err).__name__
+                    )
             if refreshed:
                 await sleep(_HTTP_REALTIME_WAIT_SECONDS)
                 waited = True

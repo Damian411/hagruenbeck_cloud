@@ -87,9 +87,7 @@ async def test_auth_failure_preserved(api: Mock, wait: AsyncMock, stage: str) ->
 @pytest.mark.parametrize(
     "stage", ["enter_sd", "refresh_sd", "leave_sd", "wait", "read_update"]
 )
-async def test_cancellation_cleans_up(
-    api: Mock, wait: AsyncMock, stage: str
-) -> None:
+async def test_cancellation_cleans_up(api: Mock, wait: AsyncMock, stage: str) -> None:
     """Attempt leave once and never start a second session on cancellation."""
     getattr(api, stage).side_effect = asyncio.CancelledError
     session = realtime.HttpRealtimeSession(api)
@@ -154,6 +152,7 @@ async def test_real_request_timeout(
     api: Mock, wait: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An actually suspended control call is cancelled by its deadline."""
+
     async def blocked_enter() -> None:
         await asyncio.Event().wait()
 
