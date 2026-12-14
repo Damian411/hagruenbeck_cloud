@@ -133,11 +133,14 @@ async def test_disconnect_order(http_only: bool) -> None:
     """Remove the shutdown listener and close owned resources in order."""
     coordinator = Mock(http_only=http_only)
     coordinator.unsub = Mock()
+    coordinator._http_realtime_session.close = AsyncMock()
     coordinator._realtime_session.close = AsyncMock()
     coordinator.api.close = AsyncMock()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     expected = [call.unsub()]
-    if not http_only:
+    if http_only:
+        expected.append(call._http_realtime_session.close())
+    else:
         expected.append(call._realtime_session.close())
     expected.append(call.api.close())
     assert coordinator.mock_calls == expected

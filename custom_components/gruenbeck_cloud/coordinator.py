@@ -1,6 +1,7 @@
 """Coordinator for Grünbeck Cloud integration."""
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import fields, replace
 from datetime import date, time, timedelta
@@ -56,7 +57,11 @@ from .const import (
 )
 from .extra_measurements import ExtendedDevice, extra_measurements
 from .helpers import alert_key, unresolved_errors
-from .realtime import RealtimeSession
+from .realtime import (
+    HTTP_REALTIME_REQUEST_TIMEOUT,
+    HttpRealtimeSession,
+    RealtimeSession,
+)
 from .runtime_debug import (
     alarm_snapshot,
     debug_snapshot,
@@ -229,6 +234,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
+        self._http_realtime_session = HttpRealtimeSession(self.api)
         self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=self._poll_interval
@@ -322,21 +328,27 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         if self.unsub:
             self.unsub()
             self.unsub = None
-        if not self.http_only:
+        if self.http_only:
+            await self._http_realtime_session.close()
+        else:
             await self._realtime_session.close()
         await self.api.close()
 
-    async def _refresh_websocket_realtime(self, device: Device) -> bool:
-        """Run an optional short session without invalidating successful HTTP data."""
+    def _ensure_shutdown_listener(self) -> None:
+        """Close the active communication mode when Home Assistant stops."""
         if self.unsub is None:
 
-            async def close_websocket(_: Event) -> None:
+            async def close_connections(_: Event) -> None:
                 """Close connections when Home Assistant stops."""
                 await self.disconnect()
 
             self.unsub = self.hass.bus.async_listen_once(
-                EVENT_HOMEASSISTANT_STOP, close_websocket
+                EVENT_HOMEASSISTANT_STOP, close_connections
             )
+
+    async def _refresh_websocket_realtime(self, device: Device) -> bool:
+        """Run an optional short session without invalidating successful HTTP data."""
+        self._ensure_shutdown_listener()
         received = await self._realtime_session.refresh()
         if not received:
             # Some models only expose measurements in realtime/refresh. Do not
@@ -537,10 +549,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     type(err).__name__,
                 )
 
-    async def _refresh_http_realtime(self, device: Device) -> None:
+    async def _refresh_http_realtime(
+        self, device: Device, *, request_timeout: float | None = None
+    ) -> None:
         """Poll measurements without opening a WebSocket or retrying rapidly."""
         try:
-            device.realtime = await self.api.get_http_realtime(device)
+            async with asyncio.timeout(request_timeout):
+                device.realtime = await self.api.get_http_realtime(device)
         except PyGruenbeckCloudMissingAuthTokenError:
             raise
         except (
@@ -594,17 +609,28 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 self._next_parameter_refresh = now + _PARAMETER_REFRESH_SECONDS
             self._process_device_alerts(device)
 
+            http_refreshed = False
             if self.http_only:
-                await self._refresh_http_realtime(device)
+                self._ensure_shutdown_listener()
+                http_refreshed = await self._http_realtime_session.refresh(
+                    partial(
+                        self._refresh_http_realtime,
+                        device,
+                        request_timeout=HTTP_REALTIME_REQUEST_TIMEOUT,
+                    )
+                )
 
             if now >= self._next_history_refresh or today != self._history_date:
                 await self._refresh_measurement_history(now, today)
 
             if self.http_only:
-                # No enter/refresh/leave calls, even if measurements were absent.
                 self.update_interval = self._poll_interval
                 result = self.api.device or device
-                self._debug_poll_result(result, started, "HTTP-only")
+                self._debug_poll_result(
+                    result,
+                    started,
+                    "HTTP + Realtime" if http_refreshed else "HTTP fallback",
+                )
                 return result
 
             received = await self._refresh_websocket_realtime(device)
