@@ -144,6 +144,7 @@ async def test_refreshes_token(
     assert client._auth_token.expires_in == 3600
     assert client._auth_token.expires_on.timestamp() == response["expires_on"]
     request.assert_awaited_once()
+    assert request.await_args is not None
     kwargs = request.await_args.kwargs
     assert kwargs["method"] == "POST"
     assert kwargs["url"].path == "/test-tenant/oauth2/v2.0/token"

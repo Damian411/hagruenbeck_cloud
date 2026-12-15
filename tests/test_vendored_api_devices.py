@@ -80,6 +80,7 @@ async def test_discovery_series_filter(
         DEVICE_SERIES["SOFTLIQLB"],
     }
     request.assert_awaited_once()
+    assert request.await_args is not None
     assert request.await_args.kwargs["url"].path == "/api/devices"
     assert request.await_args.kwargs["headers"]["Authorization"] == "Bearer test-token"
 
@@ -157,6 +158,7 @@ async def test_parameter_write_changed_values_only(
     )
     assert result is device
     request.assert_awaited_once()
+    assert request.await_args is not None
     kwargs = request.await_args.kwargs
     assert kwargs["method"] == "PATCH"
     assert kwargs["url"].path == "/api/devices/test-device/parameters"
@@ -231,6 +233,7 @@ async def test_history_decoding(
         (date(2026, 1, 3), 42),
     ]
     request.assert_awaited_once()
+    assert request.await_args is not None
     path = request.await_args.kwargs["url"].path
     assert path == f"/api/devices/test-device/measurements/{kind}"
 
@@ -270,6 +273,7 @@ async def test_regeneration_request(
     monkeypatch.setattr(client, "_http_request", request)
     assert await client.regenerate() is device
     request.assert_awaited_once()
+    assert request.await_args is not None
     kwargs = request.await_args.kwargs
     assert kwargs["method"] == "POST"
     assert kwargs["url"].path == "/api/devices/test-device/regenerate"

@@ -104,6 +104,7 @@ async def test_connect_negotiate_handshake_and_disconnect(
     assert request.await_count == 4
     await client.disconnect()
     assert request.await_count == 5
+    assert request.await_args is not None
     assert request.await_args.kwargs["url"].path.endswith("/realtime/leave")
     session.close.assert_awaited_once()
 
