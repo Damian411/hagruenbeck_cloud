@@ -46,7 +46,9 @@ def test_no_external_library_imports() -> None:
                         for name in node.names
                     ), path
                 elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                    assert (node.module or "").split(".")[0] != "pygruenbeck_cloud", path
+                    assert (node.module or "").split(".")[
+                        0
+                    ] != "pygruenbeck_cloud", path
 
 
 @pytest.mark.parametrize("family", [socket.AF_INET, socket.AF_INET6])

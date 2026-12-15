@@ -6,10 +6,7 @@ from datetime import date, datetime
 import math
 from typing import Any
 
-from .api.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-)
+from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
 from .api.models import Device
 
 

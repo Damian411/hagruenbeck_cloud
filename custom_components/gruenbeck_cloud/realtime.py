@@ -16,10 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .api import PyGruenbeckCloud
-from .api.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-)
+from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
 from .api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
