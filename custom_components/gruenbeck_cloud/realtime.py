@@ -28,6 +28,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .api_debug import observe_websocket
+from .extra_measurements import ExtendedDevice
 from .runtime_debug import debug_snapshot
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,7 +53,14 @@ class HttpRealtimeSession:
         async with self._lock:
             if self._closed:
                 raise PyGruenbeckCloudError("HTTP realtime session is closed")
-            return await self._refresh(read_update)
+            device = self.api.device
+            if isinstance(device, ExtendedDevice):
+                device.http_refresh_sample = {}
+            try:
+                return await self._refresh(read_update)
+            finally:
+                if isinstance(device, ExtendedDevice):
+                    device.http_refresh_sample = None
 
     async def _refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
         """Return whether enter/refresh succeeded, not whether data is fresh."""

@@ -407,6 +407,30 @@
       "regeneration_trigger_code": {
         "name": "Regenerationsauslöser (Code)"
       },
+      "refresh_hwaterusage0": {
+        "name": "Refresh hwaterusage0 (Rohwert)"
+      },
+      "refresh_hlime0": {
+        "name": "Refresh hlime0 (Rohwert)"
+      },
+      "refresh_hsaltusage0": {
+        "name": "Refresh hsaltusage0 (Rohwert)"
+      },
+      "refresh_maverage": {
+        "name": "Refresh maverage (Rohwert)"
+      },
+      "refresh_mstddev": {
+        "name": "Refresh mstddev (Rohwert)"
+      },
+      "refresh_minspect": {
+        "name": "Refresh minspect (Rohwert)"
+      },
+      "refresh_mcountregservice": {
+        "name": "Refresh mcountregservice (Rohwert)"
+      },
+      "refresh_mregpercent1": {
+        "name": "Refresh mregpercent1 (Rohwert)"
+      },
       "salt_consumption": {
         "name": "Salzverbrauch"
       },

@@ -307,6 +307,30 @@
       "regeneration_trigger_code": {
         "name": "Regeneration trigger (code)"
       },
+      "refresh_hwaterusage0": {
+        "name": "Refresh hwaterusage0 (raw)"
+      },
+      "refresh_hlime0": {
+        "name": "Refresh hlime0 (raw)"
+      },
+      "refresh_hsaltusage0": {
+        "name": "Refresh hsaltusage0 (raw)"
+      },
+      "refresh_maverage": {
+        "name": "Refresh maverage (raw)"
+      },
+      "refresh_mstddev": {
+        "name": "Refresh mstddev (raw)"
+      },
+      "refresh_minspect": {
+        "name": "Refresh minspect (raw)"
+      },
+      "refresh_mcountregservice": {
+        "name": "Refresh mcountregservice (raw)"
+      },
+      "refresh_mregpercent1": {
+        "name": "Refresh mregpercent1 (raw)"
+      },
       "salt_consumption": {
         "name": "Salt Consumption"
       },

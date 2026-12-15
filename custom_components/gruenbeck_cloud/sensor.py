@@ -248,6 +248,54 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).regeneration_trigger_code,
     ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_hwaterusage0",
+        translation_key="refresh_hwaterusage0",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_hwaterusage0,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_hlime0",
+        translation_key="refresh_hlime0",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_hlime0,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_hsaltusage0",
+        translation_key="refresh_hsaltusage0",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_hsaltusage0,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_maverage",
+        translation_key="refresh_maverage",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_maverage,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_mstddev",
+        translation_key="refresh_mstddev",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_mstddev,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_minspect",
+        translation_key="refresh_minspect",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_minspect,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_mcountregservice",
+        translation_key="refresh_mcountregservice",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_mcountregservice,
+    ),
+    GruenbeckCloudEntityDescription(
+        key="refresh_mregpercent1",
+        translation_key="refresh_mregpercent1",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda device: extra_measurements(device).refresh_mregpercent1,
+    ),
     # Regeneration step
     GruenbeckCloudEntityDescription(
         key="regeneration_step",
