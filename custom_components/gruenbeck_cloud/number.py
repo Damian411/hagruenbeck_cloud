@@ -5,8 +5,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 
-from pygruenbeck_cloud.models import Device
-
 from homeassistant import config_entries
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -26,6 +24,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api.models import Device
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_L_IMP, UNIT_OF_M3_X_DH, UNIT_OF_MA_MIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity

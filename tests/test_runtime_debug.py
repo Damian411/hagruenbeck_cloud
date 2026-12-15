@@ -4,10 +4,27 @@ from datetime import UTC, date, datetime, timedelta
 import logging
 from unittest.mock import AsyncMock, Mock
 
-from pygruenbeck_cloud.models import DailyUsageEntry
 import pytest
 
-from custom_components.gruenbeck_cloud import coordinator as cloud, runtime_debug
+from custom_components.gruenbeck_cloud import api, coordinator as cloud, runtime_debug
+from custom_components.gruenbeck_cloud.api.models import DailyUsageEntry
+
+
+def test_system_snapshot_reports_local_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Report the vendored version rather than an external package requirement."""
+    requirements = ["dataclasses-json==0.6.7", "marshmallow==3.26.2"]
+    monkeypatch.setattr(
+        runtime_debug,
+        "async_get_loaded_integration",
+        Mock(return_value=Mock(version="test", requirements=requirements)),
+    )
+    hass = Mock(config=Mock(time_zone="Europe/Berlin"))
+    device = Mock(series="softliQ.SE", type=121)
+    snapshot = runtime_debug.system_snapshot(hass, device)
+    assert snapshot["library_source"] == "vendored"
+    assert snapshot["library_version"] == api.__version__
+    assert snapshot["library_requirements"] == requirements
+    assert snapshot["library_requirements"] is not requirements
 
 
 def test_snapshot_is_lazy_and_failure_is_isolated(

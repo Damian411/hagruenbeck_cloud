@@ -2,7 +2,7 @@
 
 This private package is imported from [pygruenbeck_cloud 1.3.3](https://github.com/p0l0/pygruenbeck_cloud/tree/31254b60efe248314bb5d4f830792491eac17b21), tag `1.3.3` (annotated tag `71579042fed3713783b53b2a88c12de971779886`, commit `31254b60efe248314bb5d4f830792491eac17b21`). The original MIT copyright and permission notice is retained in `LICENSE`.
 
-The five Python modules retain their original contents except for two absolute imports in `models.py`, which are now relative to this package. The typing marker is also retained. No protocol, serialization, token, connection, retry, or device behavior is intentionally changed. The integration continues to use the externally installed package during this initial migration step (issue #57).
+The five Python modules retain their original contents except for two absolute imports in `models.py`, which are now relative to this package. The typing marker is also retained. No protocol, serialization, token, connection, retry, or device behavior is intentionally changed. The integration uses this local package exclusively (issue #57, migration step 2). The manifest declares the required model dependencies explicitly; HTTP and URL handling continue to use Home Assistant's aiohttp and yarl versions.
 
 The following Git blob IDs document the source and local copies:
 

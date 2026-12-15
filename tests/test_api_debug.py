@@ -5,12 +5,16 @@ import logging
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 from aiohttp import WSMsgType
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import API_HOST, API_SCHEME, DEVICE_SERIES
 import pytest
 from yarl import URL
 
 from custom_components.gruenbeck_cloud import api_debug, coordinator as cloud
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
+from custom_components.gruenbeck_cloud.api.const import (
+    API_HOST,
+    API_SCHEME,
+    DEVICE_SERIES,
+)
 
 
 def _url(path: str) -> URL:

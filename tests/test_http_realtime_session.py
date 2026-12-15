@@ -3,14 +3,14 @@ import asyncio
 import logging
 from unittest.mock import AsyncMock, Mock, call
 
-from pygruenbeck_cloud.exceptions import (
+import pytest
+
+from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.exceptions import (
     PyGruenbeckCloudError,
     PyGruenbeckCloudMissingAuthTokenError,
     PyGruenbeckCloudResponseStatusError,
 )
-import pytest
-
-from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
 
 
 @pytest.fixture

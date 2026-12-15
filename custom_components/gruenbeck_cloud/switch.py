@@ -6,8 +6,6 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
-from pygruenbeck_cloud.models import Device
-
 from homeassistant import config_entries
 from homeassistant.components.switch import (
     SwitchDeviceClass,
@@ -18,6 +16,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api.models import Device
 from .const import CONF_ALARM_NOTIFICATIONS, DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity

@@ -1,14 +1,14 @@
 """Regression coverage for additional fields in the shared device model."""
 from datetime import date
 
-from pygruenbeck_cloud.const import (
+import pytest
+
+from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
     DEVICE_SERIES,
 )
-from pygruenbeck_cloud.models import Device
-import pytest
-
+from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import (
     ExtendedDevice,
     ExtraMeasurements,

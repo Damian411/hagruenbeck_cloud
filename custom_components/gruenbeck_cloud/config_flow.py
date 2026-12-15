@@ -6,15 +6,6 @@ from typing import Any
 
 from aiohttp import ClientError
 from marshmallow import ValidationError
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-)
-from pygruenbeck_cloud.models import Device
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -28,6 +19,15 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
+from .api import PyGruenbeckCloud
+from .api.exceptions import (
+    PyGruenbeckCloudConnectionError,
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudResponseStatusError,
+)
+from .api.models import Device
 from .api_debug import API_LOGGER
 from .const import (
     CONF_DEVICE_ID,

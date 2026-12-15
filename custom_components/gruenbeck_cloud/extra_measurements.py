@@ -6,11 +6,8 @@ from datetime import date, datetime
 import math
 from typing import Any
 
-from pygruenbeck_cloud.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-)
-from pygruenbeck_cloud.models import Device
+from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
+from .api.models import Device
 
 
 def _nonnegative_number(value: object) -> int | float | None:

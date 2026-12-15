@@ -6,16 +6,16 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, call
 
 import attr
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import (
+import pytest
+
+from custom_components.gruenbeck_cloud import diagnostics
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
+from custom_components.gruenbeck_cloud.api.const import (
     DEVICE_SERIES,
     DIAGNOSTIC_REDACTED,
     PARAM_NAME_PASSWORD,
     PARAM_NAME_USERNAME,
 )
-import pytest
-
-from custom_components.gruenbeck_cloud import diagnostics
 from custom_components.gruenbeck_cloud.const import CONF_DEVICE_ID, DOMAIN
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME

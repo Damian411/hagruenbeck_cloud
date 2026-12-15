@@ -7,7 +7,6 @@ import logging
 from typing import Any, cast
 
 from dataclasses_json import DataClassJsonMixin
-from pygruenbeck_cloud.models import Device, DeviceError
 
 from homeassistant import config_entries
 from homeassistant.components.binary_sensor import (
@@ -19,6 +18,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api.models import Device, DeviceError
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .extra_measurements import extra_measurements

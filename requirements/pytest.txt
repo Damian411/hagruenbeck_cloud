@@ -1,7 +1,8 @@
 # Functional tests only; install in a separate Python 3.14 environment.
-# Keep the library version aligned with the integration manifest.
+# Keep the model dependencies aligned with the integration manifest.
 homeassistant==2026.12.2
-pygruenbeck_cloud==1.3.3
+dataclasses-json==0.6.7
+marshmallow==3.26.2
 # Match the Home Assistant 2026.12.2 package constraints.
 pydantic==2.14.4
 pytest==9.0.3
