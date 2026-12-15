@@ -6,18 +6,18 @@ from unittest.mock import AsyncMock, Mock
 from aiohttp import ClientError, ClientSession, TCPConnector
 from aiohttp.resolver import ThreadedResolver
 from marshmallow import ValidationError
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.exceptions import (
+import pytest
+import voluptuous as vol
+
+from custom_components.gruenbeck_cloud import config_flow as flows
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
+from custom_components.gruenbeck_cloud.api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
     PyGruenbeckCloudMissingAuthTokenError,
     PyGruenbeckCloudResponseError,
     PyGruenbeckCloudResponseStatusError,
 )
-import pytest
-import voluptuous as vol
-
-from custom_components.gruenbeck_cloud import config_flow as flows
 from custom_components.gruenbeck_cloud.const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,

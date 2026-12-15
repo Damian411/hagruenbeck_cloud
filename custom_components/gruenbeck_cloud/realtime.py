@@ -11,22 +11,19 @@ from time import monotonic
 
 from aiohttp import ClientError, WSMsgType
 from marshmallow import ValidationError
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-)
-from pygruenbeck_cloud.exceptions import (
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .api import PyGruenbeckCloud
+from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
+from .api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
     PyGruenbeckCloudMissingAuthTokenError,
     PyGruenbeckCloudResponseError,
     PyGruenbeckCloudResponseStatusError,
 )
-
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-
 from .api_debug import observe_websocket
 from .extra_measurements import ExtendedDevice
 from .runtime_debug import debug_snapshot

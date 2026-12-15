@@ -5,15 +5,17 @@ from typing import cast
 from unittest.mock import AsyncMock, Mock, PropertyMock
 
 from aiohttp import WSMsgType
-from pygruenbeck_cloud.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-)
-from pygruenbeck_cloud.exceptions import PyGruenbeckCloudResponseStatusError
-from pygruenbeck_cloud.models import DeviceRealtimeInfo
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+)
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    PyGruenbeckCloudResponseStatusError,
+)
+from custom_components.gruenbeck_cloud.api.models import DeviceRealtimeInfo
 
 
 def _frame(kind: str, serial: str = "serial") -> str:

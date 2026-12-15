@@ -1,0 +1,313 @@
+"""Exercise the local device and parameter API with synthetic cloud responses."""
+import base64
+from copy import deepcopy
+from datetime import date
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
+from custom_components.gruenbeck_cloud.api.const import (
+    DEVICE_SERIES,
+    DIAGNOSTIC_REDACTED,
+    PARAM_NAME_PASSWORD,
+    PARAM_NAME_USERNAME,
+)
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudUpdateParameterError,
+)
+from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> PyGruenbeckCloud:
+    """Use a client with synthetic authentication and no live transport."""
+    client = PyGruenbeckCloud("test-user", "test-password")
+    monkeypatch.setattr(
+        client, "_get_web_access_token", AsyncMock(return_value="test-token")
+    )
+    monkeypatch.setattr(
+        client,
+        "_http_request",
+        AsyncMock(side_effect=AssertionError("Unexpected HTTP")),
+    )
+    return client
+
+
+def _discovery(series: str) -> dict[str, object]:
+    """Return a synthetic device discovery record."""
+    return {
+        "type": 121,
+        "hasError": False,
+        "id": f"test-{series}",
+        "series": series,
+        "serialNumber": "test-serial",
+        "name": "Test device",
+        "register": True,
+    }
+
+
+def _device() -> Device:
+    """Return a selected device with known baseline parameters."""
+    return Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series="softliQ.SE",
+        serial_number="test-serial",
+        name="Test device",
+        register=True,
+        parameters=DeviceParameters(raw_water_hardness=20, soft_water_hardness=7),
+    )
+
+
+@pytest.mark.asyncio
+async def test_discovery_series_filter(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Describe the current discovery filter, not hardware compatibility (issue #46)."""
+    payload = [_discovery(series) for series in DEVICE_SERIES.values()]
+    request = AsyncMock(return_value=payload)
+    monkeypatch.setattr(client, "_http_request", request)
+    devices = await client.get_devices()
+    assert {device.series for device in devices} == {
+        DEVICE_SERIES["SOFTLIQSC"],
+        DEVICE_SERIES["SOFTLIQSD"],
+        DEVICE_SERIES["SOFTLIQSE"],
+        DEVICE_SERIES["SOFTLIQLB"],
+    }
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    assert request.await_args.kwargs["url"].path == "/api/devices"
+    assert request.await_args.kwargs["headers"]["Authorization"] == "Bearer test-token"
+
+
+@pytest.mark.asyncio
+async def test_discovery_missing_device(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the existing selection when no returned device matches the ID."""
+    device = _device()
+    await client.set_device(device, init=False)
+    request = AsyncMock(return_value=[])
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await client.set_device_from_id("not-found") is False
+    assert client.device is device
+    request.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_discovery_invalid_type(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject non-list discovery payloads."""
+    monkeypatch.setattr(client, "_http_request", AsyncMock(return_value={}))
+    with pytest.raises(PyGruenbeckCloudResponseError):
+        await client.get_devices()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [[], {"id": "wrong-device"}])
+async def test_device_details_invalid_response(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, body: object
+) -> None:
+    """Do not replace the selected device on an invalid detail response."""
+    device = _device()
+    await client.set_device(device, init=False)
+    monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=body))
+    with pytest.raises(PyGruenbeckCloudResponseError):
+        await client.get_device_infos()
+    assert client.device is device
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method",
+    [
+        "get_device_infos",
+        "get_device_infos_parameters",
+        "get_device_water_measurements",
+        "get_device_salt_measurements",
+        "regenerate",
+        "enter_sd",
+        "refresh_sd",
+        "leave_sd",
+    ],
+)
+async def test_requires_device_selection(client: PyGruenbeckCloud, method: str) -> None:
+    """Fail before calling the transport when no device is selected."""
+    with pytest.raises(PyGruenbeckCloudError):
+        await getattr(client, method)()
+
+
+@pytest.mark.asyncio
+async def test_parameter_write_changed_values_only(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Serialize changed aliases and coerce the existing integer parameter type."""
+    device = _device()
+    await client.set_device(device, init=False)
+    original = device.parameters
+    request = AsyncMock(return_value={"prawhard": 20, "psetsoft": 8})
+    monkeypatch.setattr(client, "_http_request", request)
+    result = await client.update_device_infos_parameters(
+        {"raw_water_hardness": 20, "soft_water_hardness": "8"}
+    )
+    assert result is device
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    kwargs = request.await_args.kwargs
+    assert kwargs["method"] == "PATCH"
+    assert kwargs["url"].path == "/api/devices/test-device/parameters"
+    assert kwargs["json_data"] == {"psetsoft": 8}
+    assert set(kwargs["expected_status_codes"]) == {200, 500}
+    assert original.soft_water_hardness == 7
+    assert device.parameters.soft_water_hardness == 8
+    assert device.parameters.raw_water_hardness == 20
+
+
+@pytest.mark.asyncio
+async def test_parameter_write_no_change(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Avoid an unnecessary write for unchanged or unknown parameters."""
+    device = _device()
+    await client.set_device(device, init=False)
+    request = AsyncMock()
+    monkeypatch.setattr(client, "_http_request", request)
+    result = await client.update_device_infos_parameters(
+        {"soft_water_hardness": 7, "unknown_parameter": 1}
+    )
+    assert result is device
+    request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ([], PyGruenbeckCloudResponseError),
+        ({"error": {"type": "test-rejected"}}, PyGruenbeckCloudUpdateParameterError),
+    ],
+)
+async def test_parameter_write_rejected(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    body: object,
+    error: type[Exception],
+) -> None:
+    """Keep cached parameters unchanged when the cloud rejects a write."""
+    device = _device()
+    await client.set_device(device, init=False)
+    original = device.parameters
+    monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=body))
+    with pytest.raises(error):
+        await client.update_device_infos_parameters({"soft_water_hardness": 8})
+    assert device.parameters is original
+    assert device.parameters.soft_water_hardness == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["water", "salt"])
+async def test_history_decoding(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """Preserve zero measurements and gaps in the cloud history."""
+    device = _device()
+    await client.set_device(device, init=False)
+    request = AsyncMock(
+        return_value=[
+            {"date": "2026-01-01", "value": 0},
+            {"date": "2026-01-03", "value": 42},
+        ]
+    )
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await getattr(client, f"get_device_{kind}_measurements")() is device
+    entries = device.water if kind == "water" else device.salt
+    assert entries is not None
+    assert [(entry.date, entry.value) for entry in entries] == [
+        (date(2026, 1, 1), 0),
+        (date(2026, 1, 3), 42),
+    ]
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    path = request.await_args.kwargs["url"].path
+    assert path == f"/api/devices/test-device/measurements/{kind}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "body"),
+    [
+        ("get_device_infos_parameters", []),
+        ("get_device_water_measurements", {}),
+        ("get_device_salt_measurements", {}),
+    ],
+)
+async def test_invalid_measurement_or_parameter_response(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, method: str, body: object
+) -> None:
+    """Do not accept an invalid outer response shape."""
+    device = _device()
+    await client.set_device(device, init=False)
+    before = deepcopy(device.parameters)
+    monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=body))
+    with pytest.raises(PyGruenbeckCloudResponseError):
+        await getattr(client, method)()
+    assert device.parameters == before
+    assert device.water is None
+    assert device.salt is None
+
+
+@pytest.mark.asyncio
+async def test_regeneration_request(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the regeneration command entirely at the mocked HTTP boundary."""
+    device = _device()
+    await client.set_device(device, init=False)
+    request = AsyncMock(return_value={})
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await client.regenerate() is device
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    kwargs = request.await_args.kwargs
+    assert kwargs["method"] == "POST"
+    assert kwargs["url"].path == "/api/devices/test-device/regenerate"
+    assert kwargs["json_data"] == {}
+    assert set(kwargs["expected_status_codes"]) == {200, 202}
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_redact_serial_and_authentication(
+    client: PyGruenbeckCloud,
+) -> None:
+    """Protect recognized credentials and device identifiers without mutating cache."""
+    await client.set_device(_device(), init=False)
+    client._response_log.append(
+        {
+            "url": "https://example.invalid/test-serial",
+            "req_headers": {"Authorization": "Bearer test-token"},
+            "req_data": {
+                PARAM_NAME_USERNAME: "test-user",
+                PARAM_NAME_PASSWORD: "test-password",
+            },
+            "response": json.dumps({"serialNumber": "test-serial", "value": 0}),
+        }
+    )
+    before = deepcopy(client._response_log)
+    exported = (await client.get_diagnostics())[0]
+    assert exported["req_headers"]["Authorization"] == f"Bearer {DIAGNOSTIC_REDACTED}"
+    assert exported["req_data"] == {
+        PARAM_NAME_USERNAME: DIAGNOSTIC_REDACTED,
+        PARAM_NAME_PASSWORD: DIAGNOSTIC_REDACTED,
+    }
+    assert "test-serial" not in exported["url"]
+    assert json.loads(base64.b64decode(exported["response"])) == {
+        "serialNumber": DIAGNOSTIC_REDACTED,
+        "value": 0,
+    }
+    assert client._response_log == before

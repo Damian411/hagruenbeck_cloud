@@ -8,9 +8,6 @@ from decimal import Decimal
 import logging
 from typing import Any
 
-from pygruenbeck_cloud.const import PARAMETER_REGENERATION_STEP
-from pygruenbeck_cloud.models import Device
-
 from homeassistant import config_entries
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -32,6 +29,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
+from .api.const import PARAMETER_REGENERATION_STEP
+from .api.models import Device
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
 from .extra_measurements import extra_measurements

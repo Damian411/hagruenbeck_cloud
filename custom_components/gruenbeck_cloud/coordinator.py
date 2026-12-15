@@ -13,20 +13,6 @@ from typing import Any
 
 from aiohttp import ClientError
 from marshmallow import ValidationError
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import (
-    API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
-    API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
-)
-from pygruenbeck_cloud.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-    PyGruenbeckCloudUpdateParameterError,
-)
-from pygruenbeck_cloud.models import Device, DeviceError, DeviceRealtimeInfo
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -43,6 +29,20 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .api import PyGruenbeckCloud
+from .api.const import (
+    API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
+    API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+)
+from .api.exceptions import (
+    PyGruenbeckCloudConnectionError,
+    PyGruenbeckCloudError,
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseError,
+    PyGruenbeckCloudResponseStatusError,
+    PyGruenbeckCloudUpdateParameterError,
+)
+from .api.models import Device, DeviceError, DeviceRealtimeInfo
 from .api_debug import API_LOGGER
 from .const import (
     CONF_ALARM_NOTIFICATIONS,

@@ -10,13 +10,14 @@ import logging
 import re
 from time import monotonic
 
-from pygruenbeck_cloud.const import (
+from yarl import URL
+
+from .api.const import (
     API_HOST,
     API_SCHEME,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
     DEVICE_SERIES,
 )
-from yarl import URL
 
 _LOGGER = logging.getLogger(__name__)
 _REDACTED = "<redacted>"

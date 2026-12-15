@@ -3,6 +3,10 @@ py-version = "3.13"
 ignore = [
     "tests",
 ]
+# Preserve the initial upstream copy for direct pylint invocations, too.
+ignore-paths = [
+    '(^|/)custom_components/gruenbeck_cloud/api/(__init__|const|exceptions|models|pygruenbeck_cloud)\.py$',
+]
 # Use a conservative default here; 2 should speed up most setups and not hurt
 # any too bad. Override on command line as appropriate.
 jobs = 2

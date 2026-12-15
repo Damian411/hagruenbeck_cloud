@@ -7,7 +7,6 @@ import re
 from typing import Any
 
 import attr
-from pygruenbeck_cloud.const import DEVICE_SERIES
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntry
@@ -15,6 +14,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
+from .api.const import DEVICE_SERIES
 from .const import CONF_DEVICE_ID, DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 

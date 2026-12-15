@@ -2,11 +2,11 @@
 from datetime import date
 from unittest.mock import AsyncMock, Mock
 
-from pygruenbeck_cloud.const import DEVICE_SERIES
-from pygruenbeck_cloud.models import Device, DeviceParameters
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud
+from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass

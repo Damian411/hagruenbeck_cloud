@@ -70,7 +70,7 @@ make test
 
 The `make test` target runs the complete `tests/` suite, including asynchronous tests, with line and branch coverage and Python network sockets disabled (Unix-domain sockets remain available for the asyncio event loop). GitHub Actions additionally runs the tests in a Linux network namespace without external connectivity. No Grünbeck credentials or real devices are required. The CI job prints installed package versions for troubleshooting. The pinned direct dependencies do not constitute a complete transitive lockfile.
 
-`tox -e py314` is an alternative if tox is installed. The existing `make lint` target is independent of the functional test environment. Keep the library pin in `requirements/pytest.txt` aligned with `custom_components/gruenbeck_cloud/manifest.json` when updating the integration. A successful test run is not a substitute for testing on actual devices.
+`tox -e py314` is an alternative if tox is installed. The existing `make lint` target is independent of the functional test environment. Keep the model dependency pins in `requirements/pytest.txt` and `requirements/development.txt` aligned with `custom_components/gruenbeck_cloud/manifest.json`. Use a clean test environment without the external `pygruenbeck_cloud` package installed; the suite checks that the vendored package is used independently. A successful test run is not a substitute for testing on actual devices.
 
 ## License
 
