@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "The default polling interval is 6 minutes in both communication modes. HTTP + Realtime (formerly HTTP-only) requests measurements, immediately attempts to end the realtime session, then reads them after 10 seconds without a WebSocket. Measurements may be missing or stale depending on the device. No persistent realtime session.",
+        "description": "The default polling interval is 15 minutes in both communication modes. HTTP + Realtime (formerly HTTP-only) requests measurements, immediately attempts to end the realtime session, then reads them after 10 seconds without a WebSocket. Measurements may be missing or stale depending on the device. No persistent realtime session. Warning: With a 6-minute interval, using the official Grünbeck app as well may interrupt measurement updates in both applications for about one hour. At least 15 minutes is recommended for parallel app use.",
         "data": {
           "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
@@ -505,8 +505,8 @@
     },
     "poll_minutes": {
       "options": {
-        "6": "6 minutes (default)",
-        "15": "15 minutes",
+        "6": "6 minutes (see warning)",
+        "15": "15 minutes (default)",
         "30": "30 minutes",
         "60": "60 minutes"
       }

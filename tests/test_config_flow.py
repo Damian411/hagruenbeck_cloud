@@ -178,10 +178,14 @@ async def test_reauthentication(
 @pytest.mark.parametrize(
     ("options", "mode", "interval"),
     [
-        ({}, "websocket", "6"),
+        ({}, "websocket", "15"),
+        ({CONF_HTTP_ONLY: True}, "http_only", "15"),
+        ({CONF_POLL_MINUTES: "6"}, "websocket", "6"),
+        ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: 6}, "http_only", "6"),
         ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: 15}, "http_only", "15"),
         ({CONF_HTTP_ONLY: False, CONF_POLL_MINUTES: "60"}, "websocket", "60"),
-        ({CONF_POLL_MINUTES: "invalid"}, "websocket", "6"),
+        ({CONF_POLL_MINUTES: "invalid"}, "websocket", "15"),
+        ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: "invalid"}, "http_only", "15"),
     ],
 )
 async def test_options_form(options: dict[str, Any], mode: str, interval: str) -> None:

@@ -14,19 +14,19 @@ CONF_DEVICE_ID: Final = "device_id"
 # Retain the stored key for the renamed HTTP + Realtime mode.
 CONF_HTTP_ONLY: Final = "http_only"
 CONF_POLL_MINUTES: Final = "poll_minutes"
-DEFAULT_POLL_MINUTES: Final = 6
+DEFAULT_POLL_MINUTES: Final = 15
 POLL_MINUTES: Final = (6, 15, 30, 60)
 
 
 def resolve_poll_minutes(value: object) -> int:
-    """Return a supported interval or the six-minute default."""
+    """Return a supported interval or the 15-minute default."""
     if str(value) in {str(minutes) for minutes in POLL_MINUTES}:
         return int(str(value))
     return DEFAULT_POLL_MINUTES
 
 
 # Polling update interval
-UPDATE_INTERVAL: Final = timedelta(seconds=360)
+UPDATE_INTERVAL: Final = timedelta(minutes=DEFAULT_POLL_MINUTES)
 UPDATE_INTERVAL_RETRY: Final = timedelta(seconds=60)
 
 # Device alerts

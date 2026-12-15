@@ -30,8 +30,8 @@ def device(request: pytest.FixtureRequest) -> Device:
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        (None, 6),
-        ("default", 6),
+        (None, 15),
+        ("default", 15),
         ("6", 6),
         (6, 6),
         ("15", 15),
@@ -40,9 +40,9 @@ def device(request: pytest.FixtureRequest) -> Device:
         (30, 30),
         ("60", 60),
         (60, 60),
-        (5, 6),
-        (10, 6),
-        ("bad", 6),
+        (5, 15),
+        (10, 15),
+        ("bad", 15),
     ],
 )
 def test_poll_interval(value: object, expected: int) -> None:
