@@ -196,10 +196,22 @@ class _GruenbeckCloudApi(PyGruenbeckCloud):
     async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
         """Read device measurements without starting a realtime session."""
         data = await self._get_device_infos_request(device, "update")
+        refresh_sample = (
+            device.http_refresh_sample if isinstance(device, ExtendedDevice) else None
+        )
+        if refresh_sample is not None and isinstance(data, dict):
+            # Explicit /update values, even null/invalid ones, take precedence.
+            supplemented = sorted(refresh_sample.keys() - data.keys())
+            debug_snapshot(
+                "HTTP refresh supplement",
+                lambda: {"missing_update_fields": supplemented},
+            )
+            data = refresh_sample | data
         realtime = _realtime_from_update(data)
         if isinstance(device, ExtendedDevice):
-            device.additional_measurements = (
-                device.additional_measurements.with_realtime(data, partial=False)
+            extras = device.additional_measurements.with_realtime(data, partial=False)
+            device.additional_measurements = extras.with_refresh_raw(
+                data if refresh_sample is not None else None
             )
         return realtime
 
@@ -569,9 +581,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         ):
             device.realtime = DeviceRealtimeInfo()
             if isinstance(device, ExtendedDevice):
-                device.additional_measurements = (
-                    device.additional_measurements.with_realtime(None, partial=False)
+                extras = device.additional_measurements.with_realtime(
+                    None, partial=False
                 )
+                device.additional_measurements = extras.with_refresh_raw(None)
             self.logger.debug("HTTP measurements unavailable")
 
     async def _async_update_data(self) -> Device:

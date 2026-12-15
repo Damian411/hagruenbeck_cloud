@@ -1,0 +1,267 @@
+"""Preserve current HTTP refresh samples without retaining old measurements."""
+import asyncio
+from datetime import time
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.models import Device
+from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
+from custom_components.gruenbeck_cloud.sensor import SENSORS
+from homeassistant.const import EntityCategory
+
+_RAW = {
+    "hwaterusage0": 89,
+    "hlime0": 32,
+    "hsaltusage0": 0,
+    "maverage": 316,
+    "mstddev": 52,
+    "minspect": 37,
+    "mcountregservice": 0,
+    "mregpercent1": 100,
+}
+_REFRESH = {
+    **_RAW,
+    "mhardsoftw": 5.0,
+    "mflowmax": 2.32,
+    "mendreg1": "10:20",
+    "mendreg2": "00:00",
+    "mcountwater2": 0,
+    "mflowmax1reg2": 0.0,
+    "mflowmax2reg1": 0.0,
+    "mlifeadsorb": 0,
+    "mrescapa1": 1178.0,
+    "isncu": "private",
+    "iothub-enqueuedtime": "0001-01-01T00:00:00",
+}
+
+
+@pytest.fixture(params=sorted(DEVICE_SERIES.values()))
+def device(request: pytest.FixtureRequest) -> ExtendedDevice:
+    """Exercise the shared model on each supported series."""
+    return ExtendedDevice.wrap(
+        Device(
+            type=121,
+            has_error=False,
+            id="test-device",
+            series=request.param,
+            serial_number="test-serial",
+            name="test",
+            register=False,
+        )
+    )
+
+
+def _assert_capture_cleared(device: ExtendedDevice) -> None:
+    """Check the post-session state without retaining earlier type narrowing."""
+    assert device.http_refresh_sample is None
+
+
+@pytest.mark.asyncio
+async def test_same_poll_refresh_sample(
+    device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep current exclusive fields and prefer the later HTTP update."""
+    api = Mock(
+        device=device,
+        enter_sd=AsyncMock(),
+        refresh_sd=AsyncMock(),
+        leave_sd=AsyncMock(),
+        connect=AsyncMock(),
+        _get_device_infos_request=AsyncMock(return_value={"mrescapa1": 1177.0}),
+    )
+    # The upstream library merges refresh into its previous realtime model.
+    # Capture the actual response instead, and don't copy that merged cache.
+    device.realtime = cloud._realtime_from_update({"mflow1": 4, "mflowmax": 9})
+    payload = _REFRESH.copy()
+    api.refresh_sd.side_effect = lambda: device.update_from_http_response(payload)
+    monkeypatch.setattr(realtime, "sleep", AsyncMock())
+    session = realtime.HttpRealtimeSession(api)
+
+    async def read_update() -> None:
+        assert device.http_refresh_sample is not None
+        assert set(device.http_refresh_sample) == set(_REFRESH) - {
+            "mrescapa1",
+            "isncu",
+            "iothub-enqueuedtime",
+        }
+        device.realtime = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+
+    assert await session.refresh(read_update)
+    _assert_capture_cleared(device)
+    initial_realtime = device.realtime
+    assert initial_realtime.remaining_capacity_volume == 1177.0
+    assert initial_realtime.current_flow_rate is None
+    assert initial_realtime.actual_value_soft_water_hardness == 5
+    assert initial_realtime.flow_rate_peak_value == 2.32
+    assert initial_realtime.last_regeneration_exchanger == time(10, 20)
+    assert initial_realtime.last_regeneration_exchanger_2 == time(0, 0)
+    assert initial_realtime.soft_water_quantity_2 == 0
+    assert initial_realtime.exchanger_peak_value == 0
+    assert initial_realtime.exchanger_peak_value_2 == 0
+    assert initial_realtime.exhausted_percentage == 0
+    for key, value in _RAW.items():
+        assert getattr(device.additional_measurements, f"refresh_{key}") == value
+    assert payload == _REFRESH
+    api._get_device_infos_request.assert_awaited_once_with(device, "update")
+    api.connect.assert_not_awaited()
+
+    # An empty refresh is not evidence that the earlier sample is still current.
+    api.refresh_sd.side_effect = lambda: device.update_from_http_response({})
+
+    async def read_empty() -> None:
+        assert device.http_refresh_sample == {}
+        device.realtime = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+
+    assert await session.refresh(read_empty)
+    _assert_capture_cleared(device)
+    assert device.realtime.flow_rate_peak_value is None
+    assert device.realtime.last_regeneration_exchanger is None
+    for key in _RAW:
+        assert getattr(device.additional_measurements, f"refresh_{key}") is None
+    assert api._get_device_infos_request.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_presence_wins(device: ExtendedDevice) -> None:
+    """Explicit null/invalid values do not fall back to earlier refresh values."""
+    device.http_refresh_sample = {
+        "mflowmax": 2.32,
+        "mhardsoftw": 5,
+        "mcountwater2": 0,
+        "hwaterusage0": 89,
+        "maverage": 316,
+    }
+    update = {
+        "mflowmax": None,
+        "mhardsoftw": True,
+        "hwaterusage0": 91,
+        "maverage": "invalid",
+    }
+    api = Mock(_get_device_infos_request=AsyncMock(return_value=update))
+    result = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+    assert result.flow_rate_peak_value is None
+    assert result.actual_value_soft_water_hardness is None
+    assert result.soft_water_quantity_2 == 0
+    assert device.additional_measurements.refresh_hwaterusage0 == 91
+    assert device.additional_measurements.refresh_maverage is None
+    assert "mcountwater2" not in update
+
+
+@pytest.mark.parametrize(
+    "value", [None, True, False, "89", [], float("nan"), float("inf")]
+)
+def test_invalid_raw_values(device: ExtendedDevice, value: object) -> None:
+    """Reject nonnumeric and nonfinite raw values without coercion."""
+    extras = device.additional_measurements.with_refresh_raw({"hwaterusage0": value})
+    assert extras.refresh_hwaterusage0 is None
+
+
+@pytest.mark.asyncio
+async def test_unavailable_update_clears_raw(device: ExtendedDevice) -> None:
+    """Preserve the existing HTTP failure semantics, including raw sensors."""
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        _RAW
+    )
+    device.http_refresh_sample = _REFRESH.copy()
+    api = Mock(get_http_realtime=AsyncMock(side_effect=TimeoutError))
+    await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(Mock(api=api), device)
+    assert device.realtime.flow_rate_peak_value is None
+    assert device.additional_measurements.refresh_hwaterusage0 is None
+
+
+@pytest.mark.asyncio
+async def test_outside_http_session(device: ExtendedDevice) -> None:
+    """Do not capture refresh data or supplement the existing WS fallback."""
+    device.update_from_http_response(_REFRESH)
+    assert device.http_refresh_sample is None
+    api = Mock(_get_device_infos_request=AsyncMock(return_value={}))
+    result = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+    assert result.flow_rate_peak_value is None
+    assert device.additional_measurements.refresh_hwaterusage0 is None
+
+
+@pytest.mark.asyncio
+async def test_recoverable_enter_failure_clears_capture(device: ExtendedDevice) -> None:
+    """Reset an old capture before a session and clear it after the read."""
+    device.http_refresh_sample = {"hwaterusage0": 89}
+    api = Mock(
+        device=device,
+        enter_sd=AsyncMock(side_effect=TimeoutError),
+        refresh_sd=AsyncMock(),
+        leave_sd=AsyncMock(),
+    )
+
+    async def read_update() -> None:
+        assert device.http_refresh_sample == {}
+
+    assert not await realtime.HttpRealtimeSession(api).refresh(read_update)
+    _assert_capture_cleared(device)
+    api.refresh_sd.assert_not_awaited()
+    api.leave_sd.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_session_clears_capture(device: ExtendedDevice) -> None:
+    """Never retain the in-flight response when the poll is cancelled."""
+    api = Mock(
+        device=device,
+        enter_sd=AsyncMock(),
+        refresh_sd=AsyncMock(side_effect=asyncio.CancelledError),
+        leave_sd=AsyncMock(),
+    )
+    read_update = AsyncMock()
+    with pytest.raises(asyncio.CancelledError):
+        await realtime.HttpRealtimeSession(api).refresh(read_update)
+    _assert_capture_cleared(device)
+    api.leave_sd.assert_awaited_once()
+    read_update.assert_not_awaited()
+
+
+def test_other_device_payload_not_captured(device: ExtendedDevice) -> None:
+    """Do not use a response with an explicitly mismatched device ID."""
+    device.http_refresh_sample = {}
+    device.update_from_http_response({"id": "other-device", "hwaterusage0": 89})
+    assert device.http_refresh_sample == {}
+
+
+def test_numeric_raw_values_are_not_reinterpreted(device: ExtendedDevice) -> None:
+    """Keep zero and finite signed values without guessing their units or meaning."""
+    extras = device.additional_measurements.with_refresh_raw(
+        {"hwaterusage0": 0, "minspect": -1, "maverage": 2.5}
+    )
+    assert extras.refresh_hwaterusage0 == 0
+    assert extras.refresh_minspect == -1
+    assert extras.refresh_maverage == 2.5
+
+
+def test_raw_sensor_descriptions(device: ExtendedDevice) -> None:
+    """Expose numeric raw diagnostics with no guessed physical/statistical meaning."""
+    descriptions = {desc.key: desc for desc in SENSORS}
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        _RAW
+    )
+    for key, value in _RAW.items():
+        desc = descriptions[f"refresh_{key}"]
+        assert desc.value_fn(device) == value
+        assert desc.entity_registry_enabled_default
+        assert desc.entity_category == EntityCategory.DIAGNOSTIC
+        assert desc.native_unit_of_measurement is None
+        assert desc.device_class is None
+        assert desc.state_class is None
+
+
+@pytest.mark.parametrize(
+    "resource", ["strings.json", "translations/en.json", "translations/de.json"]
+)
+def test_raw_sensor_translations(resource: str) -> None:
+    """Provide names for every diagnostic sensor in supported languages."""
+    root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
+    data = json.loads((root / resource).read_text(encoding="utf-8"))
+    entities = data["entity"]["sensor"]
+    for key in _RAW:
+        assert key in entities[f"refresh_{key}"]["name"]

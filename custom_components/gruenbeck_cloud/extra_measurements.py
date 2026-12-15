@@ -9,6 +9,36 @@ from typing import Any
 from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
 from .api.models import Device
 
+_HTTP_REFRESH_FIELDS = frozenset(
+    {
+        "mhardsoftw",
+        "mflowmax",
+        "mendreg1",
+        "mendreg2",
+        "mcountwater2",
+        "mflowmax1reg2",
+        "mflowmax2reg1",
+        "mlifeadsorb",
+        "hwaterusage0",
+        "hlime0",
+        "hsaltusage0",
+        "maverage",
+        "mstddev",
+        "minspect",
+        "mcountregservice",
+        "mregpercent1",
+    }
+)
+
+
+def _raw_number(value: object) -> int | float | None:
+    """Keep finite numeric raw values without inferring their meaning."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
 
 def _nonnegative_number(value: object) -> int | float | None:
     """Accept real finite measurements, not flags or numeric strings."""
@@ -85,6 +115,29 @@ class ExtraMeasurements:
     calculated_regeneration_time: str | None = None
     inspection_parameter: int | None = None
     hygiene_interval_parameter: int | None = None
+    refresh_hwaterusage0: int | float | None = None
+    refresh_hlime0: int | float | None = None
+    refresh_hsaltusage0: int | float | None = None
+    refresh_maverage: int | float | None = None
+    refresh_mstddev: int | float | None = None
+    refresh_minspect: int | float | None = None
+    refresh_mcountregservice: int | float | None = None
+    refresh_mregpercent1: int | float | None = None
+
+    def with_refresh_raw(self, data: object) -> ExtraMeasurements:
+        """Replace raw observations; absent fields are not carried forward."""
+        values = data if isinstance(data, dict) else {}
+        return replace(
+            self,
+            refresh_hwaterusage0=_raw_number(values.get("hwaterusage0")),
+            refresh_hlime0=_raw_number(values.get("hlime0")),
+            refresh_hsaltusage0=_raw_number(values.get("hsaltusage0")),
+            refresh_maverage=_raw_number(values.get("maverage")),
+            refresh_mstddev=_raw_number(values.get("mstddev")),
+            refresh_minspect=_raw_number(values.get("minspect")),
+            refresh_mcountregservice=_raw_number(values.get("mcountregservice")),
+            refresh_mregpercent1=_raw_number(values.get("mregpercent1")),
+        )
 
     def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
         """Replace raw parameters after an existing parameter request."""
@@ -124,6 +177,8 @@ class ExtendedDevice(Device):
     """Retain extra fields without modifying the upstream dataclass schema."""
 
     additional_measurements: ExtraMeasurements = ExtraMeasurements()
+    # None outside a bounded HTTP realtime session; never retain identifiers.
+    http_refresh_sample: dict[str, Any] | None = None
 
     @classmethod
     def wrap(cls, device: Device) -> ExtendedDevice:
@@ -152,6 +207,13 @@ class ExtendedDevice(Device):
             self.additional_measurements = self.additional_measurements.with_realtime(
                 data, partial=True
             )
+            if self.http_refresh_sample is not None:
+                self.http_refresh_sample = {
+                    key: value
+                    for key, value in data.items()
+                    if key in _HTTP_REFRESH_FIELDS
+                    and isinstance(value, (int, float, str))
+                }
         return updated
 
     def update_from_ws_response(self, data: dict[str, Any]) -> Device:
