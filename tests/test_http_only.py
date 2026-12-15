@@ -2,11 +2,11 @@
 from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock, call
 
-from pygruenbeck_cloud.const import DEVICE_SERIES
-from pygruenbeck_cloud.models import Device, DeviceRealtimeInfo
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
     _async_remove_legacy_temperature_entity,

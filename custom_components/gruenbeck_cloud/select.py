@@ -5,21 +5,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 
-from pygruenbeck_cloud.const import (
-    PARAMETER_LANGUAGES,
-    PARAMETER_LED_MODES,
-    PARAMETER_OPERATION_MODES,
-    PARAMETER_REGENERATION_MODES,
-    PARAMETER_WATER_UNITS,
-)
-from pygruenbeck_cloud.models import Device
-
 from homeassistant import config_entries
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api.const import (
+    PARAMETER_LANGUAGES,
+    PARAMETER_LED_MODES,
+    PARAMETER_OPERATION_MODES,
+    PARAMETER_REGENERATION_MODES,
+    PARAMETER_WATER_UNITS,
+)
+from .api.models import Device
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity

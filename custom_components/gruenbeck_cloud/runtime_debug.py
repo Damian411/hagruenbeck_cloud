@@ -9,14 +9,14 @@ import logging
 import sys
 from typing import Any
 
-from pygruenbeck_cloud.const import DEVICE_SERIES, PARAMETER_REGENERATION_STEP
-from pygruenbeck_cloud.models import DailyUsageEntry, Device, DeviceError
-
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
+from .api import __version__ as API_VERSION
+from .api.const import DEVICE_SERIES, PARAMETER_REGENERATION_STEP
+from .api.models import DailyUsageEntry, Device, DeviceError
 from .api_debug import safe_technical_text, sensitive_field
 from .const import DOMAIN
 from .helpers import daily_usage_value, has_salt_supply_low, has_unresolved_warning
@@ -42,11 +42,9 @@ def system_snapshot(hass: HomeAssistant, device: Device) -> dict[str, object]:
     return {
         "home_assistant": HA_VERSION,
         "integration": str(integration.version),
-        "library_requirements": [
-            requirement
-            for requirement in integration.requirements
-            if requirement.startswith("pygruenbeck_cloud==")
-        ],
+        "library_version": API_VERSION,
+        "library_source": "vendored",
+        "library_requirements": list(integration.requirements),
         "python": ".".join(str(part) for part in sys.version_info[:3]),
         "device_series": device.series
         if device.series in DEVICE_SERIES.values()

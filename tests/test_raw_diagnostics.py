@@ -1,16 +1,16 @@
 """Regression tests for additional raw cloud diagnostic entities."""
 from unittest.mock import AsyncMock
 
-from pygruenbeck_cloud import PyGruenbeckCloud
-from pygruenbeck_cloud.const import (
+import pytest
+
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
+from custom_components.gruenbeck_cloud.api.const import (
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
     DEVICE_SERIES,
 )
-from pygruenbeck_cloud.models import Device
-import pytest
-
+from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.binary_sensor import BINARY_SENSORS
 from custom_components.gruenbeck_cloud.coordinator import _GruenbeckCloudApi
 from custom_components.gruenbeck_cloud.extra_measurements import (

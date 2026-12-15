@@ -4,20 +4,20 @@ from datetime import UTC, date, datetime, timedelta
 import json
 from unittest.mock import AsyncMock, Mock, call
 
-from pygruenbeck_cloud.const import (
-    API_WS_RESPONSE_TYPE_DATA,
-    API_WS_RESPONSE_TYPE_DATA_TARGETS,
-    DEVICE_SERIES,
-)
-from pygruenbeck_cloud.exceptions import (
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseStatusError,
-)
-from pygruenbeck_cloud.models import Device, DeviceRealtimeInfo
 import pytest
 
 from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+    DEVICE_SERIES,
+)
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    PyGruenbeckCloudMissingAuthTokenError,
+    PyGruenbeckCloudResponseStatusError,
+)
+from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 from custom_components.gruenbeck_cloud.const import (
     CONF_ALARM_NOTIFICATIONS,
     DOMAIN,

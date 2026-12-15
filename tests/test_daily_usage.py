@@ -2,11 +2,11 @@
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 
-from pygruenbeck_cloud.const import DEVICE_SERIES
-from pygruenbeck_cloud.models import DailyUsageEntry, Device
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, helpers
+from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.models import DailyUsageEntry, Device
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 
 
