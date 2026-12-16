@@ -30,6 +30,7 @@ from .api.exceptions import (
     PyGruenbeckCloudResponseStatusError,
 )
 from .api_debug import observe_websocket
+from .auth_diagnostics import DiagnosticGruenbeckCloud
 from .extra_measurements import ExtendedDevice
 from .runtime_debug import debug_snapshot
 
@@ -143,11 +144,33 @@ class HttpRealtimeSession:
             self._closed = True
 
 
+class RealtimeCloud(DiagnosticGruenbeckCloud):
+    """Hook the first enter inside the vendored client's connect sequence."""
+
+    _before_enter: Callable[[], Awaitable[None]] | None = None
+
+    async def connect_with_listener(
+        self, prepare: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Scope the handshake gate to this connection attempt."""
+        self._before_enter = prepare
+        try:
+            await self.connect()
+        finally:
+            self._before_enter = None
+
+    async def enter_sd(self) -> None:
+        """Wait for the reader only when opening a new WebSocket."""
+        if self._before_enter is not None:
+            await self._before_enter()
+        await super().enter_sd()
+
+
 class RealtimeSession:
     """Collect a bounded sample while reusing an idle cloud connection."""
 
     def __init__(
-        self, api: PyGruenbeckCloud, hass: HomeAssistant, entry: ConfigEntry
+        self, api: RealtimeCloud, hass: HomeAssistant, entry: ConfigEntry
     ) -> None:
         """Keep session ownership separate from the coordinator's HTTP polling."""
         self.api = api
@@ -155,6 +178,7 @@ class RealtimeSession:
         self._entry = entry
         self._lock = asyncio.Lock()
         self._done = asyncio.Event()
+        self._enter_started = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._connected_at: float | None = None
         self._types: set[str] = set()
@@ -212,7 +236,26 @@ class RealtimeSession:
         if self._types >= _MESSAGE_TYPES:
             self._done.set()
 
-    async def _listen(self) -> None:
+    async def _prepare_socket(self) -> None:
+        """Start the sole reader after the handshake request, before enter."""
+        ready: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        started = monotonic()
+        self._enter_started.clear()
+        _LOGGER.debug("SignalR listener starting before enter")
+        self._task = self._entry.async_create_background_task(
+            self._hass, self._listen(ready), "gruenbeck-cloud-realtime"
+        )
+        if not await ready or self._task.done() or not self.api.connected:
+            raise PyGruenbeckCloudConnectionError("SignalR handshake failed")
+        self._connected_at = monotonic()
+        _LOGGER.debug(
+            "SignalR handshake confirmed before enter after %.3fs",
+            self._connected_at - started,
+        )
+        self._active = True
+        self._enter_started.set()
+
+    async def _listen(self, ready: asyncio.Future[bool] | None = None) -> None:
         """Drain SignalR messages without publishing outside a polling cycle."""
         # The pinned library has no public interface for split SignalR frames.
         socket = self.api._ws_client  # pylint: disable=protected-access
@@ -221,13 +264,25 @@ class RealtimeSession:
                 while socket is not None and not socket.closed:
                     message = await socket.receive()
                     if message.type == WSMsgType.TEXT:
+                        records = message.data
+                        if ready is not None and not ready.done():
+                            # Never pass handshake errors to payload diagnostics.
+                            first, delimiter, records = records.partition("\x1e")
+                            if not delimiter or json.loads(first) != {}:
+                                break
+                            ready.set_result(True)
+                            # Resume the waiting enter before routing bundled records.
+                            await self._enter_started.wait()
+                            self.api.logger.debug(
+                                "WebSocket Message received: %s", "{}"
+                            )
+                            if not records:
+                                continue
                         # Route diagnostics through the existing sanitized filter.
-                        self.api.logger.debug(
-                            "WebSocket Message received: %s", message.data
-                        )
+                        self.api.logger.debug("WebSocket Message received: %s", records)
                         # Process all records before awaiting a write.
                         reply = False
-                        for raw in message.data.split("\x1e"):
+                        for raw in records.split("\x1e"):
                             if raw.strip() and self._handle_frame(raw):
                                 reply = True
                         if reply and not socket.closed:
@@ -251,6 +306,8 @@ class RealtimeSession:
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOGGER.debug("Realtime listener stopped: %s", type(err).__name__)
         finally:
+            if ready is not None and not ready.done():
+                ready.set_result(False)
             self._done.set()
 
     async def _drop_connection(self) -> None:
@@ -325,33 +382,30 @@ class RealtimeSession:
         self._received = False
         self._ping_attempted = False
         self._done.clear()
-        self._active = True
+        self._active = self.api.connected
         started = monotonic()
         left = False
         try:
             async with asyncio.timeout(_SESSION_TIMEOUT):
-                if self.api.connected:
+                if self._active:
                     await self.api.enter_sd()
                     await self.api.refresh_sd()
                 else:
-                    # connect() already sends enter and refresh in library 1.3.3.
-                    await self.api.connect()
-                    self._connected_at = monotonic()
-                    self._task = self._entry.async_create_background_task(
-                        self._hass, self._listen(), "gruenbeck-cloud-realtime"
-                    )
+                    await self.api.connect_with_listener(self._prepare_socket)
                 await self._wait_for_sample(started)
         except TimeoutError:
             _LOGGER.debug("Realtime sample timed out")
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOGGER.debug("Realtime session failed: %s", type(err).__name__)
         finally:
-            # Even connect() can fail after enter; always attempt leave.
+            # A failed enter may have reached the server. A failed handshake cannot.
+            entered = self._active
             self._active = False
             try:
-                async with asyncio.timeout(_SESSION_TIMEOUT):
-                    await self.api.leave_sd()
-                left = True
+                if entered:
+                    async with asyncio.timeout(_SESSION_TIMEOUT):
+                        await self.api.leave_sd()
+                    left = True
             except Exception as err:  # pylint: disable=broad-exception-caught
                 _LOGGER.warning("Realtime leave failed: %s", type(err).__name__)
             finally:

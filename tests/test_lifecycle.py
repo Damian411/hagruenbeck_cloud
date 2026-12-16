@@ -293,7 +293,6 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
         connected=False,
         _ws_session=None,
         _ws_client=None,
-        connect=AsyncMock(),
         leave_sd=AsyncMock(side_effect=PyGruenbeckCloudResponseStatusError("500")),
     )
     entry = Mock()
@@ -303,10 +302,14 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
     session = realtime.RealtimeSession(api, Mock(), entry)
     owned = Mock(closed=False, close=AsyncMock())
 
-    async def connect() -> None:
+    async def connect(prepare: Mock) -> None:
         """Simulate the socket opening and either a complete sample or EOF."""
         api._ws_session = owned
-        api._ws_client = Mock(closed=True)
+        queue: asyncio.Queue[Mock] = asyncio.Queue()
+        queue.put_nowait(Mock(type=WSMsgType.TEXT, data="{}\x1e"))
+        api._ws_client = Mock(closed=False, receive=queue.get)
+        api.connected = True
+        await prepare()
         if received:
             for kind in ("Current", "CurrSlow"):
                 session._handle_frame(
@@ -321,10 +324,12 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
                     )
                 )
 
-    api.connect.side_effect = connect
+        session._done.set()
+
+    api.connect_with_listener = AsyncMock(side_effect=connect)
     try:
         assert await session.refresh() is received
-        api.connect.assert_awaited_once_with()
+        api.connect_with_listener.assert_awaited_once()
         api.leave_sd.assert_awaited_once_with()
         owned.close.assert_awaited_once_with()
         assert api._ws_session is None
@@ -333,7 +338,7 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
     finally:
         await session.close()
     assert not await session.refresh()
-    api.connect.assert_awaited_once_with()
+    api.connect_with_listener.assert_awaited_once()
 
 
 def test_alarm_notifications(monkeypatch: pytest.MonkeyPatch) -> None:

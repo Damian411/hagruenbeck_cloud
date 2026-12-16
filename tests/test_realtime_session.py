@@ -2,7 +2,7 @@
 import asyncio
 import json
 from typing import cast
-from unittest.mock import AsyncMock, Mock, PropertyMock
+from unittest.mock import AsyncMock, Mock, PropertyMock, patch
 
 from aiohttp import WSMsgType
 import pytest
@@ -41,6 +41,12 @@ def session() -> realtime.RealtimeSession:
         leave_sd=AsyncMock(),
         connect=AsyncMock(),
     )
+
+    async def open_socket(prepare: Mock) -> None:
+        await api.connect()
+        await prepare()
+
+    api.connect_with_listener = AsyncMock(side_effect=open_socket)
     type(api).connected = PropertyMock(side_effect=lambda: api._ws_client is not None)
     entry = Mock()
     entry.async_create_background_task.side_effect = (
@@ -52,6 +58,7 @@ def session() -> realtime.RealtimeSession:
 def _connect_with_frames(session: realtime.RealtimeSession, frames: list[str]) -> None:
     """Open a simulated socket with a blocking idle receive."""
     queue: asyncio.Queue[Mock] = asyncio.Queue()
+    queue.put_nowait(Mock(type=WSMsgType.TEXT, data="{}\x1e"))
     for frame in frames:
         queue.put_nowait(Mock(type=WSMsgType.TEXT, data=frame))
     socket = Mock(closed=False, receive=queue.get)
@@ -196,7 +203,7 @@ async def test_closed_listener_skips_refresh(
     try:
         assert not await session.refresh()
         api.refresh_sd.assert_not_awaited()
-        api.leave_sd.assert_awaited_once()
+        api.leave_sd.assert_not_awaited()
         api.connect.assert_awaited_once()
     finally:
         await session.close()
@@ -205,9 +212,15 @@ async def test_closed_listener_skips_refresh(
 @pytest.mark.asyncio
 async def test_failed_enter_and_leave(session: realtime.RealtimeSession) -> None:
     """HTTP 500 on either command stays isolated and cannot start another session."""
-    cast(Mock, session.api).connect.side_effect = PyGruenbeckCloudResponseStatusError(
-        "500"
-    )
+    api = cast(Mock, session.api)
+
+    async def fail_enter(prepare: Mock) -> None:
+        await api.connect()
+        await prepare()
+        raise PyGruenbeckCloudResponseStatusError("500")
+
+    api.connect.side_effect = lambda: _connect_with_frames(session, [])
+    api.connect_with_listener.side_effect = fail_enter
     cast(Mock, session.api).leave_sd.side_effect = PyGruenbeckCloudResponseStatusError(
         "500"
     )
@@ -263,11 +276,12 @@ async def test_cancelled_session_leaves_and_closes(
     entered = asyncio.Event()
     api = cast(Mock, session.api)
 
-    async def connect() -> None:
+    async def connect(prepare: Mock) -> None:
         _connect_with_frames(session, [])
+        await prepare()
         entered.set()
 
-    api.connect.side_effect = connect
+    api.connect_with_listener.side_effect = connect
     task = asyncio.create_task(session.refresh())
     try:
         await entered.wait()
@@ -407,3 +421,120 @@ async def test_ping_only_still_needs_fallback(
         api.leave_sd.assert_awaited_once()
     finally:
         await session.close()
+
+
+@pytest.mark.asyncio
+async def test_handshake_before_enter(session: realtime.RealtimeSession) -> None:
+    """Hold both HTTP commands until the single reader confirms the handshake."""
+    api = cast(Mock, session.api)
+    queue: asyncio.Queue[Mock] = asyncio.Queue()
+    listening = asyncio.Event()
+    calls: list[str] = []
+
+    async def receive() -> Mock:
+        listening.set()
+        return await queue.get()
+
+    async def connect() -> None:
+        api._ws_client = Mock(closed=False, receive=receive, send_str=AsyncMock())
+        await api.enter_sd()
+        await api.refresh_sd()
+
+    async def enter(_client: object) -> None:
+        calls.append("enter")
+
+    client = realtime.RealtimeCloud("user", "password")
+    api.connect_with_listener = client.connect_with_listener
+    api.enter_sd = client.enter_sd
+    api.refresh_sd.side_effect = lambda: calls.append("refresh")
+    with (
+        patch.object(client, "connect", new=connect),
+        patch.object(realtime.DiagnosticGruenbeckCloud, "enter_sd", new=enter),
+    ):
+        task = asyncio.create_task(session.refresh())
+        try:
+            async with asyncio.timeout(1):
+                await listening.wait()
+                assert not calls
+                reader = session._task
+                frames = '{}\x1e{"type":6}\x1e' + _frame("Current") + "\x1e"
+                queue.put_nowait(Mock(type=WSMsgType.TEXT, data=frames))
+                queue.put_nowait(Mock(type=WSMsgType.TEXT, data=_frame("CurrSlow")))
+                assert await task
+            assert calls == ["enter", "refresh"]
+            assert client._before_enter is None
+            assert session._task is reader
+            api._ws_client.send_str.assert_awaited_once_with('{"type":6}\x1e')
+            api.leave_sd.assert_awaited_once()
+        finally:
+            task.cancel()
+            await session.close()
+
+
+@pytest.mark.asyncio
+async def test_invalid_handshake(session: realtime.RealtimeSession) -> None:
+    """Reject errors and malformed handshakes without logging their content."""
+    api = cast(Mock, session.api)
+    for record in ('{"error":"private"}', '{"type":6}', "[]", "bad", ""):
+        socket = Mock(
+            closed=False,
+            receive=AsyncMock(
+                return_value=Mock(type=WSMsgType.TEXT, data=record + "\x1e")
+            ),
+        )
+        api.connect.side_effect = lambda ws=socket: setattr(api, "_ws_client", ws)
+        assert not await session.refresh()
+        assert session._task is None
+        assert api._ws_client is None
+    api.logger.debug.assert_not_called()
+    api.leave_sd.assert_not_awaited()
+    api.refresh_sd.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_missing_handshake(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use the existing session deadline and discard an unconfirmed socket."""
+    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.02)
+    api = cast(Mock, session.api)
+    owned = Mock(closed=False, close=AsyncMock())
+
+    async def connect() -> None:
+        api._ws_session = owned
+        api._ws_client = Mock(closed=False, receive=asyncio.Event().wait)
+
+    api.connect.side_effect = connect
+    async with asyncio.timeout(1):
+        assert not await session.refresh()
+    owned.close.assert_awaited_once()
+    api.connect.assert_awaited_once()
+    api.leave_sd.assert_not_awaited()
+    assert session._task is None
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_handshake(session: realtime.RealtimeSession) -> None:
+    """Cancel the reader without leaving a session that was never entered."""
+    api = cast(Mock, session.api)
+    listening = asyncio.Event()
+    owned = Mock(closed=False, close=AsyncMock())
+
+    async def receive() -> None:
+        listening.set()
+        await asyncio.Event().wait()
+
+    async def connect() -> None:
+        api._ws_session = owned
+        api._ws_client = Mock(closed=False, receive=receive)
+
+    api.connect.side_effect = connect
+    task = asyncio.create_task(session.refresh())
+    async with asyncio.timeout(1):
+        await listening.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    api.leave_sd.assert_not_awaited()
+    owned.close.assert_awaited_once()
+    assert session._task is None
