@@ -24,6 +24,8 @@ No successful WebSocket device-data reception was established in this short log.
 
 ## Remaining validation before closing issue #57
 
+The integration's authentication diagnostics use fixed operation labels at DEBUG level: `cloud login`, `login token exchange`, `access token refresh`, `websocket token request`, and `websocket connection negotiation`. Each invocation emits `started` and a terminal `succeeded`, `failed`, or `cancelled` status. False returns and exceptions are distinguished using `reason` or the exception class name; exception messages, tokens, credentials, cookies, URLs, response bodies, and connection IDs are not logged. HTTP status errors retain the existing sanitized HTTP error diagnostics. A timeout may cancel an inner authentication operation before the outer timeout handler reports a timeout. Login and token-refresh success refer to the library returning successfully; the login token exchange marker alone only establishes completion of that exchange, not successful installation of a valid token. Ordinary reuse of a cached token does not produce an authentication-attempt marker. The same wrapper is used for runtime clients and configuration/reauthentication clients. No authentication behavior, cloud request count, token lifetime, polling interval, WebSocket timeout, or retry policy is changed. A missing marker in an older debug log cannot establish whether renewal occurred.
+
 - [ ] Extended normal operation, including a date rollover and automatic token renewal.
 - [ ] Official app coexistence at the existing 15-minute interval.
 - [ ] Real WebSocket device-data reception where available; distinguish from handshake, ping, and HTTP fallback.

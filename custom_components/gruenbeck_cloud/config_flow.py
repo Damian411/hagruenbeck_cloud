@@ -19,7 +19,6 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
-from .api import PyGruenbeckCloud
 from .api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
@@ -29,6 +28,7 @@ from .api.exceptions import (
 )
 from .api.models import Device
 from .api_debug import API_LOGGER
+from .auth_diagnostics import DiagnosticGruenbeckCloud as PyGruenbeckCloud
 from .const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
