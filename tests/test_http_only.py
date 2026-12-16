@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock, call
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
@@ -72,7 +73,7 @@ async def test_empty_startup_dates(
     """Normalize both date keys irrespective of device series."""
     original = payload.copy()
     request = AsyncMock(return_value=payload)
-    monkeypatch.setattr(cloud.PyGruenbeckCloud, "_get_device_infos_request", request)
+    monkeypatch.setattr(PyGruenbeckCloud, "_get_device_infos_request", request)
     api = cloud._GruenbeckCloudApi(username="test", password="test")
     assert await api._get_device_infos_request(device) == expected
     assert payload == original
