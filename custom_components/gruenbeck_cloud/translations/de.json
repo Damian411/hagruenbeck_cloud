@@ -408,10 +408,10 @@
         "name": "Regenerationsauslöser (Code)"
       },
       "refresh_hwaterusage0": {
-        "name": "Refresh hwaterusage0 (Rohwert)"
+        "name": "Heute enthärtetes Wasser vor Verschneidung"
       },
       "refresh_hlime0": {
-        "name": "Refresh hlime0 (Rohwert)"
+        "name": "Heute entfernter Kalk"
       },
       "refresh_hsaltusage0": {
         "name": "Refresh hsaltusage0 (Rohwert)"

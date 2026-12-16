@@ -308,10 +308,10 @@
         "name": "Regeneration trigger (code)"
       },
       "refresh_hwaterusage0": {
-        "name": "Refresh hwaterusage0 (raw)"
+        "name": "Water softened today before blending"
       },
       "refresh_hlime0": {
-        "name": "Refresh hlime0 (raw)"
+        "name": "Lime removed today"
       },
       "refresh_hsaltusage0": {
         "name": "Refresh hsaltusage0 (raw)"

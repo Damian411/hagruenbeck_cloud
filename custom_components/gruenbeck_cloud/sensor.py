@@ -250,12 +250,16 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="refresh_hwaterusage0",
         translation_key="refresh_hwaterusage0",
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        device_class=SensorDeviceClass.WATER,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).refresh_hwaterusage0,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_hlime0",
         translation_key="refresh_hlime0",
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        device_class=SensorDeviceClass.WEIGHT,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).refresh_hlime0,
     ),
