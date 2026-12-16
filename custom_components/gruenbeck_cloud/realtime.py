@@ -8,6 +8,7 @@ from contextlib import suppress
 import json
 import logging
 from time import monotonic
+from typing import Any
 
 from aiohttp import ClientError, WSMsgType
 from marshmallow import ValidationError
@@ -16,7 +17,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .api import PyGruenbeckCloud
-from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
+from .api.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+    API_WS_RESPONSE_TYPE_PING,
+)
 from .api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudError,
@@ -154,23 +159,32 @@ class RealtimeSession:
         self._connected_at: float | None = None
         self._types: set[str] = set()
         self._received = False
+        self._ping_attempted = False
         self._active = False
         self._closed = False
 
-    def _handle_frame(self, raw: str) -> None:
-        """Accept only validated device messages; never log raw exceptions."""
+    def _handle_frame(self, raw: str) -> bool:
+        """Process one record and indicate whether to send a SignalR ping."""
         if not self._active:
-            return
-        device = self.api.device
-        if device is None:
-            return
+            return False
         try:
             data = json.loads(raw)
         except (ValueError, RecursionError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        if data.get("type") == API_WS_RESPONSE_TYPE_PING:
+            return not self._ping_attempted
+        self._handle_device_data(data)
+        return False
+
+    def _handle_device_data(self, data: dict[str, Any]) -> None:
+        """Accept only validated device messages; never log raw exceptions."""
+        device = self.api.device
+        if device is None:
             return
         if (
-            not isinstance(data, dict)
-            or data.get("type") != API_WS_RESPONSE_TYPE_DATA
+            data.get("type") != API_WS_RESPONSE_TYPE_DATA
             or data.get("target") not in API_WS_RESPONSE_TYPE_DATA_TARGETS
         ):
             return
@@ -211,9 +225,21 @@ class RealtimeSession:
                         self.api.logger.debug(
                             "WebSocket Message received: %s", message.data
                         )
+                        # Process all records before awaiting a write.
+                        reply = False
                         for raw in message.data.split("\x1e"):
-                            if raw.strip():
-                                self._handle_frame(raw)
+                            if raw.strip() and self._handle_frame(raw):
+                                reply = True
+                        if reply and not socket.closed:
+                            self._ping_attempted = True
+                            try:
+                                await socket.send_str('{"type":6}\x1e')
+                            except Exception as err:  # pylint: disable=broad-exception-caught
+                                _LOGGER.debug(
+                                    "SignalR ping send failed: %s", type(err).__name__
+                                )
+                            else:
+                                _LOGGER.debug("SignalR ping sent")
                     elif message.type in (
                         WSMsgType.CLOSE,
                         WSMsgType.CLOSED,
@@ -297,6 +323,7 @@ class RealtimeSession:
             await self._drop_connection()
         self._types.clear()
         self._received = False
+        self._ping_attempted = False
         self._done.clear()
         self._active = True
         started = monotonic()

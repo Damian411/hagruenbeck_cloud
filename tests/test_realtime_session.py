@@ -307,3 +307,103 @@ async def test_http_fallback_keeps_status() -> None:
     coordinator._refresh_http_realtime.assert_awaited_once_with(device)
     assert device.realtime.soft_water_quantity == 123
     assert device.realtime.remaining_capacity_volume == 45
+
+
+@pytest.mark.asyncio
+async def test_signalr_ping_once_per_session(session: realtime.RealtimeSession) -> None:
+    """Reply once, process every record and reset the limit on socket reuse."""
+    api = cast(Mock, session.api)
+    queue: asyncio.Queue[Mock] = asyncio.Queue()
+    send = AsyncMock()
+    ping = '{"type":6}\x1e'
+
+    def enqueue() -> None:
+        queue.put_nowait(Mock(type=WSMsgType.TEXT, data="{}\x1e" + ping + ping))
+        frames = ping + _frame("Current") + "\x1e" + _frame("CurrSlow") + "\x1e"
+        queue.put_nowait(Mock(type=WSMsgType.TEXT, data=frames))
+
+    async def connect() -> None:
+        api._ws_client = Mock(closed=False, receive=queue.get, send_str=send)
+        enqueue()
+
+    api.connect.side_effect = connect
+    api.refresh_sd.side_effect = enqueue
+    try:
+        assert await session.refresh()
+        send.assert_awaited_once_with(ping)
+        assert await session.refresh()
+        api.connect.assert_awaited_once()
+        assert send.await_count == 2
+        send.assert_awaited_with(ping)
+        assert api.device.update_from_ws_response.call_count == 4
+        assert api.leave_sd.await_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_signalr_ping_failure(session: realtime.RealtimeSession) -> None:
+    """A failed send must not hide subsequent data or trigger a retry."""
+    api = cast(Mock, session.api)
+    send = AsyncMock(side_effect=RuntimeError("private"))
+
+    async def connect() -> None:
+        _connect_with_frames(
+            session,
+            ['{"type":6}', '{"type":6}', _frame("Current"), _frame("CurrSlow")],
+        )
+        api._ws_client.send_str = send
+
+    api.connect.side_effect = connect
+    try:
+        assert await session.refresh()
+        send.assert_awaited_once_with('{"type":6}\x1e')
+        api.leave_sd.assert_awaited_once()
+        assert api.device.update_from_ws_response.call_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_idle_socket_ignores_ping(session: realtime.RealtimeSession) -> None:
+    """Ignore SignalR pings outside the active collection window."""
+    api = cast(Mock, session.api)
+    socket = Mock(
+        closed=False,
+        receive=AsyncMock(
+            side_effect=[
+                Mock(type=WSMsgType.TEXT, data='{"type":6}\x1e'),
+                Mock(type=WSMsgType.CLOSE),
+            ]
+        ),
+        send_str=AsyncMock(),
+    )
+    api._ws_client = socket
+    await session._listen()
+    socket.send_str.assert_not_awaited()
+    assert not session._received
+
+
+@pytest.mark.asyncio
+async def test_ping_only_still_needs_fallback(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ping alone must not count as a device sample or prevent refresh 2."""
+    monkeypatch.setattr(realtime, "_WS_REFRESH_DELAY", 0.001)
+    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.1)
+    api = cast(Mock, session.api)
+    send = AsyncMock()
+
+    async def connect() -> None:
+        _connect_with_frames(session, ['{"type":6}'])
+        api._ws_client.send_str = send
+
+    api.connect.side_effect = connect
+    try:
+        assert not await session.refresh()
+        send.assert_awaited_once_with('{"type":6}\x1e')
+        api.refresh_sd.assert_awaited_once()
+        api.device.update_from_ws_response.assert_not_called()
+        api.leave_sd.assert_awaited_once()
+    finally:
+        await session.close()
