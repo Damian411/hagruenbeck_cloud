@@ -8,7 +8,11 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
-from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.const import (
+    API_WS_RESPONSE_TYPE_DATA,
+    API_WS_RESPONSE_TYPE_DATA_TARGETS,
+    DEVICE_SERIES,
+)
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
@@ -60,6 +64,7 @@ def device(request: pytest.FixtureRequest) -> ExtendedDevice:
 def _assert_capture_cleared(device: ExtendedDevice) -> None:
     """Check the post-session state without retaining earlier type narrowing."""
     assert device.http_refresh_sample is None
+    assert device.websocket_sample is None
 
 
 @pytest.mark.asyncio
@@ -323,3 +328,185 @@ def test_daily_refresh_values(
     empty = sample.with_refresh_raw({})
     assert empty.refresh_hwaterusage0 is None
     assert empty.refresh_hlime0 is None
+
+
+def _websocket_coordinator(update: object) -> Mock:
+    """Run the actual fallback decoder against a simulated HTTP transport."""
+    api = Mock(_get_device_infos_request=AsyncMock(return_value=update))
+    coordinator = Mock(api=api, _realtime_session=Mock(refresh=AsyncMock()))
+
+    async def read(device: ExtendedDevice) -> object:
+        return await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+
+    async def fallback(device: ExtendedDevice) -> None:
+        await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, device
+        )
+
+    api.get_http_realtime = read
+    coordinator._refresh_http_realtime = fallback
+    return coordinator
+
+
+@pytest.mark.asyncio
+async def test_websocket_refresh_fallback(device: ExtendedDevice) -> None:
+    """Reproduce the empty first response and populated second response."""
+    coordinator = _websocket_coordinator({"mrescapa1": 439.0})
+    poll = cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime
+    refresh = coordinator._realtime_session.refresh
+
+    async def sample() -> bool:
+        device.update_from_http_response({})
+        device.update_from_http_response(
+            {**_REFRESH, "hwaterusage0": 341, "hlime0": 121}
+        )
+        return False
+
+    refresh.side_effect = sample
+    assert not await poll(coordinator, device)
+    coordinator.api._get_device_infos_request.assert_awaited_once_with(device, "update")
+    assert device.realtime.remaining_capacity_volume == 439
+    assert device.realtime.flow_rate_peak_value == 2.32
+    assert device.realtime.actual_value_soft_water_hardness == 5
+    assert device.realtime.last_regeneration_exchanger == time(10, 20)
+    assert device.realtime.last_regeneration_exchanger_2 == time(0, 0)
+    assert device.realtime.soft_water_quantity_2 == 0
+    assert device.realtime.exchanger_peak_value == 0
+    assert device.realtime.exchanger_peak_value_2 == 0
+    assert device.realtime.exhausted_percentage == 0
+    expected = {**_RAW, "hwaterusage0": 341, "hlime0": 121}
+    for key, value in expected.items():
+        assert getattr(device.additional_measurements, f"refresh_{key}") == value
+    _assert_capture_cleared(device)
+
+    refresh.side_effect = None
+    refresh.return_value = False
+    assert not await poll(coordinator, device)
+    for name in cloud._REFRESH_ATTRIBUTES:
+        assert getattr(device.realtime, name) is None
+    for key in _RAW:
+        assert getattr(device.additional_measurements, f"refresh_{key}") is None
+    _assert_capture_cleared(device)
+
+
+@pytest.mark.asyncio
+async def test_websocket_push_priority(device: ExtendedDevice) -> None:
+    """A partial push wins even when another HTTP refresh follows it."""
+    coordinator = _websocket_coordinator({})
+
+    async def sample() -> bool:
+        device.update_from_http_response({"hlime0": 121, "maverage": 281})
+        device.update_from_ws_response(
+            {
+                "type": API_WS_RESPONSE_TYPE_DATA,
+                "target": API_WS_RESPONSE_TYPE_DATA_TARGETS[0],
+                "arguments": [
+                    {
+                        "id": device.serial_number,
+                        "type": "Current",
+                        "mflowmax": 3.5,
+                        "hwaterusage0": 0,
+                        "mflow1": 2.0,
+                    }
+                ],
+            }
+        )
+        device.update_from_http_response(
+            {"mflowmax": 1.0, "hwaterusage0": 341, "maverage": 282}
+        )
+        return True
+
+    coordinator._realtime_session.refresh.side_effect = sample
+    assert await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+        coordinator, device
+    )
+    coordinator.api._get_device_infos_request.assert_not_awaited()
+    first_realtime = device.realtime
+    first_extras = device.additional_measurements
+    assert first_realtime.current_flow_rate == 2.0
+    assert first_realtime.flow_rate_peak_value == 3.5
+    assert first_extras.refresh_hwaterusage0 == 0
+    assert first_extras.refresh_hlime0 == 121
+    assert first_extras.refresh_maverage == 282
+    _assert_capture_cleared(device)
+
+    async def partial() -> bool:
+        device.update_from_ws_response(
+            {
+                "type": API_WS_RESPONSE_TYPE_DATA,
+                "target": API_WS_RESPONSE_TYPE_DATA_TARGETS[0],
+                "arguments": [
+                    {"id": device.serial_number, "type": "Current", "mflow1": 0}
+                ],
+            }
+        )
+        return True
+
+    coordinator._realtime_session.refresh.side_effect = partial
+    assert await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+        coordinator, device
+    )
+    coordinator.api._get_device_infos_request.assert_not_awaited()
+    assert device.realtime.current_flow_rate == 0
+    assert device.realtime.flow_rate_peak_value is None
+    assert device.additional_measurements.refresh_hwaterusage0 is None
+    assert device.additional_measurements.refresh_hlime0 is None
+    _assert_capture_cleared(device)
+
+
+@pytest.mark.asyncio
+async def test_websocket_explicit_update_values(device: ExtendedDevice) -> None:
+    """Never revive a value rejected by the fallback decoder."""
+    coordinator = _websocket_coordinator(
+        {"mflowmax": None, "hlime0": "invalid", "hwaterusage0": 0}
+    )
+
+    async def sample() -> bool:
+        device.update_from_http_response(_REFRESH.copy())
+        return False
+
+    coordinator._realtime_session.refresh.side_effect = sample
+    assert not await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+        coordinator, device
+    )
+    assert device.realtime.flow_rate_peak_value is None
+    assert device.additional_measurements.refresh_hlime0 is None
+    assert device.additional_measurements.refresh_hwaterusage0 == 0
+    _assert_capture_cleared(device)
+
+
+@pytest.mark.asyncio
+async def test_websocket_failed_update(device: ExtendedDevice) -> None:
+    """Keep the current refresh sample if the fallback times out."""
+    coordinator = _websocket_coordinator({})
+    coordinator.api._get_device_infos_request.side_effect = TimeoutError()
+
+    async def sample() -> bool:
+        device.update_from_http_response({"mflowmax": 2.32, "hlime0": 121})
+        return False
+
+    coordinator._realtime_session.refresh.side_effect = sample
+    assert not await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+        coordinator, device
+    )
+    assert device.realtime.flow_rate_peak_value == 2.32
+    assert device.additional_measurements.refresh_hlime0 == 121
+    _assert_capture_cleared(device)
+
+
+@pytest.mark.asyncio
+async def test_websocket_cancel_clears_samples(device: ExtendedDevice) -> None:
+    """Clear both capture buffers when a poll is interrupted."""
+    coordinator = _websocket_coordinator({})
+
+    async def cancel() -> None:
+        device.update_from_http_response({"hwaterusage0": 341})
+        raise asyncio.CancelledError
+
+    coordinator._realtime_session.refresh.side_effect = cancel
+    with pytest.raises(asyncio.CancelledError):
+        await cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime(
+            coordinator, device
+        )
+    coordinator.api._get_device_infos_request.assert_not_awaited()
+    _assert_capture_cleared(device)
