@@ -21,9 +21,7 @@ async def _observe_auth(label: str, operation: Awaitable[_T]) -> _T:
         raise
     except Exception as err:
         error_type = type(err).__name__
-        debug_snapshot(
-            label, lambda: {"status": "failed", "error_type": error_type}
-        )
+        debug_snapshot(label, lambda: {"status": "failed", "error_type": error_type})
         raise
     if result is False:
         debug_snapshot(label, lambda: {"status": "failed", "reason": "returned_false"})
