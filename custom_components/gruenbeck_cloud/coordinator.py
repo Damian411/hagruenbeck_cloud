@@ -29,7 +29,6 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import PyGruenbeckCloud
 from .api.const import (
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
     API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
@@ -44,6 +43,7 @@ from .api.exceptions import (
 )
 from .api.models import Device, DeviceError, DeviceRealtimeInfo
 from .api_debug import API_LOGGER
+from .auth_diagnostics import DiagnosticGruenbeckCloud
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
@@ -153,7 +153,7 @@ def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
     return realtime
 
 
-class _GruenbeckCloudApi(PyGruenbeckCloud):
+class _GruenbeckCloudApi(DiagnosticGruenbeckCloud):
     """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
     async def set_device(self, device: Device, init: bool = True) -> None:
