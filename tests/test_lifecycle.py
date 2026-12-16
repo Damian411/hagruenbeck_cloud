@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 import json
 from unittest.mock import AsyncMock, Mock, call
 
+from aiohttp import WSMsgType
 import pytest
 
 from custom_components import gruenbeck_cloud as integration
