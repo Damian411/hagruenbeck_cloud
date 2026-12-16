@@ -177,8 +177,9 @@ class ExtendedDevice(Device):
     """Retain extra fields without modifying the upstream dataclass schema."""
 
     additional_measurements: ExtraMeasurements = ExtraMeasurements()
-    # None outside a bounded HTTP realtime session; never retain identifiers.
+    # Only collect allowlisted fields during the current poll.
     http_refresh_sample: dict[str, Any] | None = None
+    websocket_sample: dict[str, Any] | None = None
 
     @classmethod
     def wrap(cls, device: Device) -> ExtendedDevice:
@@ -234,6 +235,13 @@ class ExtendedDevice(Device):
             {**data, "arguments": [_numeric_realtime(message) for message in arguments]}
         )
         for message in arguments:
+            if self.websocket_sample is not None:
+                # A later HTTP refresh must not overwrite an accepted push.
+                for key in _HTTP_REFRESH_FIELDS.intersection(message):
+                    value = message[key]
+                    self.websocket_sample[key] = (
+                        value if isinstance(value, (int, float, str)) else None
+                    )
             self.additional_measurements = self.additional_measurements.with_realtime(
                 message, partial=True
             )

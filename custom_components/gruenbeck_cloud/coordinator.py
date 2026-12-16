@@ -106,6 +106,18 @@ _REALTIME_NUMERIC_KEYS = (
     "mcurrent",
 )
 
+# Only these model attributes can be supplemented by a refresh response.
+_REFRESH_ATTRIBUTES = (
+    "actual_value_soft_water_hardness",
+    "flow_rate_peak_value",
+    "last_regeneration_exchanger",
+    "last_regeneration_exchanger_2",
+    "soft_water_quantity_2",
+    "exchanger_peak_value",
+    "exchanger_peak_value_2",
+    "exhausted_percentage",
+)
+
 
 def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
     """Decode a fresh sample of known fields, without guessing missing data."""
@@ -151,6 +163,17 @@ def _realtime_from_update(data: Any) -> DeviceRealtimeInfo:
             except ValueError:
                 continue
     return realtime
+
+
+def _apply_websocket_sample(device: ExtendedDevice) -> None:
+    """Use only the current poll for refresh fields, preserving push priority."""
+    sample = (device.http_refresh_sample or {}) | (device.websocket_sample or {})
+    current = _realtime_from_update(sample)
+    for name in _REFRESH_ATTRIBUTES:
+        setattr(device.realtime, name, getattr(current, name))
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        sample
+    )
 
 
 class _GruenbeckCloudApi(DiagnosticGruenbeckCloud):
@@ -199,6 +222,12 @@ class _GruenbeckCloudApi(DiagnosticGruenbeckCloud):
         refresh_sample = (
             device.http_refresh_sample if isinstance(device, ExtendedDevice) else None
         )
+        if (
+            isinstance(device, ExtendedDevice)
+            and device.websocket_sample is not None
+            and not isinstance(data, dict)
+        ):
+            data = {}
         if refresh_sample is not None and isinstance(data, dict):
             # Explicit /update values, even null/invalid ones, take precedence.
             supplemented = sorted(refresh_sample.keys() - data.keys())
@@ -361,14 +390,26 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
     async def _refresh_websocket_realtime(self, device: Device) -> bool:
         """Run an optional short session without invalidating successful HTTP data."""
         self._ensure_shutdown_listener()
-        received = await self._realtime_session.refresh()
-        if not received:
-            # Some models only expose measurements in realtime/refresh. Do not
-            # discard those values merely because HTTP /update is unsupported.
+        if isinstance(device, ExtendedDevice):
+            device.http_refresh_sample = {}
+            device.websocket_sample = {}
+        try:
+            received = await self._realtime_session.refresh()
+            if received:
+                if isinstance(device, ExtendedDevice):
+                    _apply_websocket_sample(device)
+                return True
+
             previous = device.realtime
             extras = extra_measurements(device)
             await self._refresh_http_realtime(device)
+            # Preserve the existing fallback for unrelated fields only.
             for item in fields(DeviceRealtimeInfo):
+                if (
+                    isinstance(device, ExtendedDevice)
+                    and item.name in _REFRESH_ATTRIBUTES
+                ):
+                    continue
                 if getattr(device.realtime, item.name) is None:
                     setattr(device.realtime, item.name, getattr(previous, item.name))
             if isinstance(device, ExtendedDevice):
@@ -378,10 +419,15 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     **{
                         item.name: getattr(extras, item.name)
                         for item in fields(current)
-                        if getattr(current, item.name) is None
+                        if not item.name.startswith("refresh_")
+                        and getattr(current, item.name) is None
                     },
                 )
-        return received
+            return False
+        finally:
+            if isinstance(device, ExtendedDevice):
+                device.http_refresh_sample = None
+                device.websocket_sample = None
 
     @callback
     def consume_pending_alerts(self) -> list[DeviceError]:
@@ -585,6 +631,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     None, partial=False
                 )
                 device.additional_measurements = extras.with_refresh_raw(None)
+                if device.websocket_sample is not None:
+                    _apply_websocket_sample(device)
             self.logger.debug("HTTP measurements unavailable")
 
     async def _async_update_data(self) -> Device:
