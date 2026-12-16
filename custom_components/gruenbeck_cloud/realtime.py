@@ -30,6 +30,7 @@ from .runtime_debug import debug_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
+_WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
 _HTTP_REALTIME_WAIT_SECONDS = 5
 _HTTP_REFRESH_PROBES = 4
@@ -260,8 +261,38 @@ class RealtimeSession:
             or monotonic() - self._connected_at >= _RECONNECT_SECONDS
         )
 
-    async def _attempt(self) -> tuple[bool, bool]:
-        """Run enter/refresh/wait/leave; return data received and leave success."""
+    async def _wait_for_sample(self, started: float) -> None:
+        """Keep the same reader and sample across both refresh requests."""
+        debug_snapshot(
+            "WebSocket refresh",
+            lambda: {
+                "number": 1,
+                "status": "completed",
+                "elapsed": monotonic() - started,
+            },
+        )
+        try:
+            async with asyncio.timeout(_WS_REFRESH_DELAY):
+                await self._done.wait()
+            return
+        except TimeoutError:
+            # The outer session deadline still covers refresh 2 and its response.
+            if self._done.is_set() or not self.api.connected:
+                return
+        debug_snapshot(
+            "WebSocket refresh",
+            lambda: {
+                "number": 2,
+                "status": "started",
+                "elapsed": monotonic() - started,
+                "received_types": sorted(self._types),
+            },
+        )
+        await self.api.refresh_sd()
+        await self._done.wait()
+
+    async def _attempt(self) -> bool:
+        """Run one bounded session and report whether it received device data."""
         if self._needs_connection():
             await self._drop_connection()
         self._types.clear()
@@ -282,7 +313,7 @@ class RealtimeSession:
                     self._task = self._entry.async_create_background_task(
                         self._hass, self._listen(), "gruenbeck-cloud-realtime"
                     )
-                await self._done.wait()
+                await self._wait_for_sample(started)
         except TimeoutError:
             _LOGGER.debug("Realtime sample timed out")
         except Exception as err:  # pylint: disable=broad-exception-caught
@@ -297,7 +328,7 @@ class RealtimeSession:
             except Exception as err:  # pylint: disable=broad-exception-caught
                 _LOGGER.warning("Realtime leave failed: %s", type(err).__name__)
             finally:
-                if not left:
+                if not left or not self._received:
                     await self._drop_connection()
                 debug_snapshot(
                     "realtime session",
@@ -308,25 +339,18 @@ class RealtimeSession:
                         "leave_succeeded": left,
                     },
                 )
-        return self._received, left
+        return self._received
 
     async def refresh(self) -> bool:
-        """Retry once only when no valid message arrived and leave succeeded."""
+        """Use one realtime session per poll, including when no data arrives."""
         async with self._lock:
             if self._closed:
                 return False
             try:
-                for _ in range(2):
-                    received, left = await self._attempt()
-                    if received:
-                        return True
-                    await self._drop_connection()
-                    if not left:
-                        break
+                return await self._attempt()
             except asyncio.CancelledError:
                 await self._drop_connection()
                 raise
-            return False
 
     async def reset(self) -> None:
         """Discard the socket after a failed HTTP poll."""

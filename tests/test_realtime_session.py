@@ -91,7 +91,7 @@ async def test_complete_session_and_socket_reuse(
 
 
 @pytest.mark.asyncio
-async def test_partial_session_no_retry(
+async def test_partial_session_before_probe_deadline(
     session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Accept partial data from models that emit only one message type."""
@@ -108,25 +108,96 @@ async def test_partial_session_no_retry(
 
 
 @pytest.mark.asyncio
-async def test_missing_data_retries_once(
+async def test_missing_data_single_session(
     session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A missing sample is retried once, with leave before reconnect."""
-    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.02)
-    calls: list[str] = []
+    """A second refresh cannot restart the deadline or reconnect in this poll."""
+    monkeypatch.setattr(realtime, "_WS_REFRESH_DELAY", 0.001)
+    monkeypatch.setattr(realtime, "_SESSION_TIMEOUT", 0.1)
+    api = cast(Mock, session.api)
+    api.connect.side_effect = lambda: _connect_with_frames(session, [])
+    api.refresh_sd.side_effect = asyncio.Event().wait
+    try:
+        async with asyncio.timeout(1):
+            assert await session.refresh() is False
+        api.connect.assert_awaited_once()
+        api.enter_sd.assert_not_awaited()
+        api.refresh_sd.assert_awaited_once()
+        api.leave_sd.assert_awaited_once()
+        assert api._ws_client is None
+        assert session._task is None
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_refresh_again_on_reused_socket(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Combine partial frames from both requests on the original reader."""
+    monkeypatch.setattr(realtime, "_WS_REFRESH_DELAY", 0.001)
+    api = cast(Mock, session.api)
+    api.connect.side_effect = lambda: _connect_with_frames(
+        session, [_frame("Current"), _frame("CurrSlow")]
+    )
+    try:
+        assert await session.refresh()
+        reader = session._task
+        socket = api._ws_client
+        kinds = iter(("Current", "CurrSlow"))
+
+        async def send() -> None:
+            session._handle_frame(_frame(next(kinds)))
+
+        api.refresh_sd.side_effect = send
+        assert await session.refresh()
+        assert session._task is reader
+        assert api._ws_client is socket
+        assert session._types == {"Current", "CurrSlow"}
+        api.connect.assert_awaited_once()
+        api.enter_sd.assert_awaited_once()
+        assert api.refresh_sd.await_count == 2
+        assert api.leave_sd.await_count == 2
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_second_refresh_failure_keeps_partial_data(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep earlier valid data even if the second HTTP request fails."""
+    monkeypatch.setattr(realtime, "_WS_REFRESH_DELAY", 0.01)
+    api = cast(Mock, session.api)
+    api.connect.side_effect = lambda: _connect_with_frames(session, [_frame("Current")])
+    api.refresh_sd.side_effect = TimeoutError()
+    try:
+        assert await session.refresh()
+        api.refresh_sd.assert_awaited_once()
+        api.leave_sd.assert_awaited_once()
+        api.connect.assert_awaited_once()
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_closed_listener_skips_refresh(
+    session: realtime.RealtimeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A closed connection must not trigger another HTTP refresh."""
+    monkeypatch.setattr(realtime, "_WS_REFRESH_DELAY", 0.01)
+    api = cast(Mock, session.api)
 
     async def connect() -> None:
-        calls.append("connect")
         _connect_with_frames(session, [])
+        api._ws_client.closed = True
 
-    async def leave() -> None:
-        calls.append("leave")
-
-    cast(Mock, session.api).connect.side_effect = connect
-    cast(Mock, session.api).leave_sd.side_effect = leave
+    api.connect.side_effect = connect
     try:
-        assert await session.refresh() is False
-        assert calls == ["connect", "leave", "connect", "leave"]
+        assert not await session.refresh()
+        api.refresh_sd.assert_not_awaited()
+        api.leave_sd.assert_awaited_once()
+        api.connect.assert_awaited_once()
     finally:
         await session.close()
 
