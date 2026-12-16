@@ -12,7 +12,8 @@ from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
-from homeassistant.const import EntityCategory
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import EntityCategory, UnitOfMass, UnitOfVolume
 
 _RAW = {
     "hwaterusage0": 89,
@@ -239,8 +240,8 @@ def test_numeric_raw_values_are_not_reinterpreted(device: ExtendedDevice) -> Non
     assert extras.refresh_maverage == 2.5
 
 
-def test_raw_sensor_descriptions(device: ExtendedDevice) -> None:
-    """Expose numeric raw diagnostics with no guessed physical/statistical meaning."""
+def test_refresh_sensor_descriptions(device: ExtendedDevice) -> None:
+    """Assign physical units to the two interpreted daily fields only."""
     descriptions = {desc.key: desc for desc in SENSORS}
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         _RAW
@@ -250,20 +251,37 @@ def test_raw_sensor_descriptions(device: ExtendedDevice) -> None:
         assert desc.value_fn(device) == value
         assert desc.entity_registry_enabled_default
         assert desc.entity_category == EntityCategory.DIAGNOSTIC
-        assert desc.native_unit_of_measurement is None
-        assert desc.device_class is None
+        assert desc.translation_key == desc.key
+        if key == "hwaterusage0":
+            assert desc.native_unit_of_measurement == UnitOfVolume.LITERS
+            assert desc.device_class == SensorDeviceClass.WATER
+        elif key == "hlime0":
+            assert desc.native_unit_of_measurement == UnitOfMass.GRAMS
+            assert desc.device_class == SensorDeviceClass.WEIGHT
+        else:
+            assert desc.native_unit_of_measurement is None
+            assert desc.device_class is None
         assert desc.state_class is None
 
 
 @pytest.mark.parametrize(
     "resource", ["strings.json", "translations/en.json", "translations/de.json"]
 )
-def test_raw_sensor_translations(resource: str) -> None:
+def test_refresh_sensor_translations(resource: str) -> None:
     """Provide names for every diagnostic sensor in supported languages."""
     root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
     data = json.loads((root / resource).read_text(encoding="utf-8"))
     entities = data["entity"]["sensor"]
-    for key in _RAW:
+    german = resource == "translations/de.json"
+    assert entities["refresh_hwaterusage0"]["name"] == (
+        "Heute enthärtetes Wasser vor Verschneidung"
+        if german
+        else "Water softened today before blending"
+    )
+    assert entities["refresh_hlime0"]["name"] == (
+        "Heute entfernter Kalk" if german else "Lime removed today"
+    )
+    for key in _RAW.keys() - {"hwaterusage0", "hlime0"}:
         assert key in entities[f"refresh_{key}"]["name"]
 
 
@@ -278,3 +296,30 @@ def test_second_refresh_precedence(device: ExtendedDevice) -> None:
         **{key: value for key, value in _RAW.items() if key != "hlime0"},
         "hwaterusage0": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("water", "lime", "expected"),
+    [
+        (327, 118, (327, 118)),
+        (0, 0, (0, 0)),
+        (-1, 0, (None, 0)),
+        (1.5, -1, (1.5, None)),
+        (True, "118", (None, None)),
+        (None, float("nan"), (None, None)),
+    ],
+)
+def test_daily_refresh_values(
+    device: ExtendedDevice,
+    water: object,
+    lime: object,
+    expected: tuple[float | None, float | None],
+) -> None:
+    """Keep cloud values in litres and grams and clear absent daily readings."""
+    sample = device.additional_measurements.with_refresh_raw(
+        {"hwaterusage0": water, "hlime0": lime}
+    )
+    assert (sample.refresh_hwaterusage0, sample.refresh_hlime0) == expected
+    empty = sample.with_refresh_raw({})
+    assert empty.refresh_hwaterusage0 is None
+    assert empty.refresh_hlime0 is None

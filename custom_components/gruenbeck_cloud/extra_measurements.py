@@ -129,8 +129,8 @@ class ExtraMeasurements:
         values = data if isinstance(data, dict) else {}
         return replace(
             self,
-            refresh_hwaterusage0=_raw_number(values.get("hwaterusage0")),
-            refresh_hlime0=_raw_number(values.get("hlime0")),
+            refresh_hwaterusage0=_nonnegative_number(values.get("hwaterusage0")),
+            refresh_hlime0=_nonnegative_number(values.get("hlime0")),
             refresh_hsaltusage0=_raw_number(values.get("hsaltusage0")),
             refresh_maverage=_raw_number(values.get("maverage")),
             refresh_mstddev=_raw_number(values.get("mstddev")),
