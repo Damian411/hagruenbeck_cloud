@@ -31,7 +31,8 @@ from .runtime_debug import debug_snapshot
 _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
-_HTTP_REALTIME_WAIT_SECONDS = 10
+_HTTP_REALTIME_WAIT_SECONDS = 5
+_HTTP_REFRESH_PROBES = 4
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -44,6 +45,7 @@ class HttpRealtimeSession:
         self.api = api
         self._lock = asyncio.Lock()
         self._closed = False
+        self._remaining_probes = _HTTP_REFRESH_PROBES
 
     async def refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
         """Request realtime data, then read /update exactly once when possible."""
@@ -59,6 +61,12 @@ class HttpRealtimeSession:
                 if isinstance(device, ExtendedDevice):
                     device.http_refresh_sample = None
 
+    async def _request_refresh(self, number: int) -> None:
+        """Identify the following masked HTTP timing and payload in debug logs."""
+        debug_snapshot("HTTP refresh request", lambda: {"number": number})
+        async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+            await self.api.refresh_sd()
+
     async def _refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
         """Return whether enter/refresh succeeded, not whether data is fresh."""
         started = monotonic()
@@ -70,10 +78,15 @@ class HttpRealtimeSession:
             try:
                 async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
                     await self.api.enter_sd()
-                stage = "refresh"
-                async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
-                    await self.api.refresh_sd()
+                stage = "refresh 1"
+                await self._request_refresh(1)
                 refreshed = True
+                await sleep(_HTTP_REALTIME_WAIT_SECONDS)
+                if self._remaining_probes:
+                    # Count attempts even on failure. Never retry a probe.
+                    self._remaining_probes -= 1
+                    stage = "refresh 2"
+                    await self._request_refresh(2)
             except PyGruenbeckCloudMissingAuthTokenError:
                 raise
             except (
@@ -90,7 +103,7 @@ class HttpRealtimeSession:
                 _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
             finally:
                 # Even a failed or cancelled enter may have reached the server.
-                # Attempt leave before waiting or reading, without masking errors.
+                # Always attempt leave, even if cancelled during the first wait.
                 try:
                     async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
                         await self.api.leave_sd()
@@ -112,7 +125,7 @@ class HttpRealtimeSession:
                 lambda: {
                     "elapsed_seconds": monotonic() - started,
                     "refresh_succeeded": refreshed,
-                    "wait_seconds": _HTTP_REALTIME_WAIT_SECONDS,
+                    "wait_seconds": 2 * _HTTP_REALTIME_WAIT_SECONDS,
                     "wait_completed": waited,
                     "leave_succeeded": left,
                 },

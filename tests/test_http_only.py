@@ -229,8 +229,10 @@ async def test_poll_paths(
             call.get_device_infos_parameters(),
             call.enter_sd(),
             call.refresh_sd(),
+            call.wait(5),
+            call.refresh_sd(),
             call.leave_sd(),
-            call.wait(10),
+            call.wait(5),
             call.get_http_realtime(device),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
@@ -325,7 +327,7 @@ async def test_history_schedule_and_no_websocket(
     assert coordinator.update_interval == timedelta(minutes=15)
     coordinator._refresh_websocket_realtime.assert_not_called()
     assert api.enter_sd.await_count == 4
-    assert api.refresh_sd.await_count == 4
+    assert api.refresh_sd.await_count == 8
     assert api.leave_sd.await_count == 4
     assert api.get_http_realtime.await_count == 4
     api.connect.assert_not_awaited()

@@ -208,12 +208,13 @@ class ExtendedDevice(Device):
                 data, partial=True
             )
             if self.http_refresh_sample is not None:
-                self.http_refresh_sample = {
-                    key: value
-                    for key, value in data.items()
-                    if key in _HTTP_REFRESH_FIELDS
-                    and isinstance(value, (int, float, str))
-                }
+                # Only absent keys may fall back to the first response.
+                for key in _HTTP_REFRESH_FIELDS.intersection(data):
+                    value = data[key]
+                    if isinstance(value, (int, float, str)):
+                        self.http_refresh_sample[key] = value
+                    else:
+                        self.http_refresh_sample.pop(key, None)
         return updated
 
     def update_from_ws_response(self, data: dict[str, Any]) -> Device:

@@ -265,3 +265,16 @@ def test_raw_sensor_translations(resource: str) -> None:
     entities = data["entity"]["sensor"]
     for key in _RAW:
         assert key in entities[f"refresh_{key}"]["name"]
+
+
+def test_second_refresh_precedence(device: ExtendedDevice) -> None:
+    """Keep missing fields, accept zero, and suppress explicitly invalid fields."""
+    device.http_refresh_sample = {}
+    device.update_from_http_response(_RAW.copy())
+    device.update_from_http_response({})
+    assert device.http_refresh_sample == _RAW
+    device.update_from_http_response({"hwaterusage0": 0, "hlime0": None})
+    assert device.http_refresh_sample == {
+        **{key: value for key, value in _RAW.items() if key != "hlime0"},
+        "hwaterusage0": 0,
+    }
