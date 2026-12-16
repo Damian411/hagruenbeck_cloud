@@ -421,11 +421,13 @@ async def test_websocket_push_priority(device: ExtendedDevice) -> None:
         coordinator, device
     )
     coordinator.api._get_device_infos_request.assert_not_awaited()
-    assert device.realtime.current_flow_rate == 2.0
-    assert device.realtime.flow_rate_peak_value == 3.5
-    assert device.additional_measurements.refresh_hwaterusage0 == 0
-    assert device.additional_measurements.refresh_hlime0 == 121
-    assert device.additional_measurements.refresh_maverage == 282
+    first_realtime = device.realtime
+    first_extras = device.additional_measurements
+    assert first_realtime.current_flow_rate == 2.0
+    assert first_realtime.flow_rate_peak_value == 3.5
+    assert first_extras.refresh_hwaterusage0 == 0
+    assert first_extras.refresh_hlime0 == 121
+    assert first_extras.refresh_maverage == 282
     _assert_capture_cleared(device)
 
     async def partial() -> bool:
