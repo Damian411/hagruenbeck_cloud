@@ -68,7 +68,10 @@ async def test_control_failure_falls_back_once(
     if stage == "refresh_sd":
         expected.append(call.refresh_sd())
     assert api.mock_calls == [
-        *expected, call.read_update(), call.off(), call.leave_sd()
+        *expected,
+        call.read_update(),
+        call.off(),
+        call.leave_sd(),
     ]
     wait.assert_not_awaited()
     api.connect.assert_not_awaited()
@@ -174,7 +177,10 @@ async def test_real_request_timeout(
     session = realtime.HttpRealtimeSession(api, off=api.off)
     assert await session.refresh(api.read_update) is False
     assert api.mock_calls == [
-        call.enter_sd(), call.read_update(), call.off(), call.leave_sd()
+        call.enter_sd(),
+        call.read_update(),
+        call.off(),
+        call.leave_sd(),
     ]
     wait.assert_not_awaited()
 
