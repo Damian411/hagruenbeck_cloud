@@ -330,7 +330,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/enter",
         "method": aiohttp.hdrs.METH_POST,
         "use_cookies": False,
-        "data": {},
+        "data": None,
         "json_data": False,
         "query_params": {
             "api-version": API_VERSION,
@@ -350,7 +350,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/refresh",
         "method": aiohttp.hdrs.METH_POST,
         "use_cookies": False,
-        "data": {},
+        "data": None,
         "json_data": False,
         "query_params": {
             "api-version": API_VERSION,
@@ -370,7 +370,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/leave",
         "method": aiohttp.hdrs.METH_POST,
         "use_cookies": False,
-        "data": {},
+        "data": None,
         "json_data": False,
         "query_params": {
             "api-version": API_VERSION,

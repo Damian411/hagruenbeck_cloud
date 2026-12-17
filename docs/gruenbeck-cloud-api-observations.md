@@ -65,6 +65,14 @@ The two refreshes remain permanent by maintainer request; the app evidence does 
 
 **Hypothesis:** the revised order may improve measurement freshness and allow the ring to turn off after each session. The off endpoint's client-side naming is strong evidence for the intended LED behavior, but the physical effect and whether the app can coexist with these requests must be confirmed on the actual device. A successful response status alone proves neither effect. See [#51](https://github.com/Damian411/hagruenbeck_cloud/issues/51), [#53](https://github.com/Damian411/hagruenbeck_cloud/issues/53) and [PR #69](https://github.com/Damian411/hagruenbeck_cloud/pull/69).
 
+### Follow-up: short-session experiment (Test B, 2026-12-17)
+
+The maintainer reports that with the integration disabled, the official app turns the ring off on leaving the SE21 view after about one second, but the ring remains on after viewing for roughly two to three seconds or longer. The behavior was investigated in 23 additional trials; a device power cycle cleared the ring. This is a field observation, not proof of a server or firmware mechanism.
+
+Five integration sessions in the supplied debug log (10:47–11:48 CET) took 10.546–11.052 seconds. All 30 enter/refresh/update/off/leave requests returned HTTP 200; all five off responses were empty objects. The first refresh was empty in all five sessions, and the second returned additional measurements twice. This confirms HTTP completion, not physical LED shutdown or sample freshness.
+
+Test B keeps the two refreshes and the update-before-off-before-leave sequence, but sets both intentional waits to zero. All four realtime POST operations use no request body (not a serialized JSON null or an empty JSON object), matching the app calls in `device.service.ts`. The shared enter/refresh/leave methods apply this body normalization in both modes; WebSocket timing remains unchanged. This test changes both timing and body representation, so a positive result cannot isolate which change caused it. Check the ring between scheduled polls, measurement freshness, extra refresh fields and parallel app use. Do not shorten the regular polling interval or add retries for this experiment.
+
 ## SignalR transport
 
 The app uses `@ssv/signalr-client`. The standard hub is `/realtime`; the softliQ:LB hub is `/softliqLB/realtime`. The app supplies an access token through a token factory and configures the hub not to send credentials through cookies. It registers incoming `SendMessageToDevice` and `SendOneTimeMessageToDevice` handlers. The incoming `id` is matched to the device's serial number; the regular handler coalesces updates with a one-second timer, while the one-time handler applies incoming changes directly.

@@ -203,7 +203,7 @@ class _GruenbeckCloudApi(RealtimeCloud):
             ),
             method="POST",
             headers=headers,
-            json_data={},
+            data=None,
             expected_status_codes=[200, 202, 204],
         )
 

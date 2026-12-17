@@ -91,6 +91,9 @@ async def test_connect_negotiate_handshake_and_disconnect(
     assert calls[1].kwargs["url"].query["hub"] == "gruenbeck"
     assert calls[2].kwargs["url"].path.endswith("/realtime/enter")
     assert calls[3].kwargs["url"].path.endswith("/realtime/refresh")
+    for control in calls[2:4]:
+        assert control.kwargs["data"] is None
+        assert control.kwargs.get("json_data") is None
     factory.assert_called_once()
     assert factory.call_args.kwargs["timeout"].total == API_WS_REQUEST_TIMEOUT
     session.ws_connect.assert_awaited_once()
@@ -106,6 +109,8 @@ async def test_connect_negotiate_handshake_and_disconnect(
     assert request.await_count == 5
     assert request.await_args is not None
     assert request.await_args.kwargs["url"].path.endswith("/realtime/leave")
+    assert request.await_args.kwargs["data"] is None
+    assert request.await_args.kwargs.get("json_data") is None
     session.close.assert_awaited_once()
 
 
