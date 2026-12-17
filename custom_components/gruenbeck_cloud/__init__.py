@@ -29,6 +29,7 @@ PLATFORMS: list[Platform] = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Grünbeck Cloud from a config entry."""
+    setup_options = dict(entry.options)
     coordinator: GruenbeckCloudCoordinator = GruenbeckCloudCoordinator(
         hass, config_entry=entry
     )
@@ -50,6 +51,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Reload entry when its updated
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+    # Options saved during the initial poll or platform setup predate the listener.
+    if entry.options != setup_options:
+        _LOGGER.debug("Options changed during setup; scheduling config entry reload")
+        hass.async_create_task(async_reload_entry(hass, entry))
 
     # Register Services
     register_services(hass, entry)
