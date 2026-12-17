@@ -42,6 +42,11 @@
     }
   },
   "entity": {
+    "button": {
+      "realtime_off": {
+        "name": "Turn off LED ring"
+      }
+    },
     "binary_sensor": {
       "has_error": {
         "name": "Has error"

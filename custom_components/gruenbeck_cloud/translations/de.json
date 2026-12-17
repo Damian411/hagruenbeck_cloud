@@ -70,6 +70,11 @@
     }
   },
   "entity": {
+    "button": {
+      "realtime_off": {
+        "name": "LED-Ring ausschalten"
+      }
+    },
     "select": {
       "mode": {
         "name": "Arbeitsweise"

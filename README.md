@@ -293,6 +293,8 @@ If you get an error about missing statistics, it's because the entity needs to c
 
 # LED Ring
 
+For softliQ:SE devices, the **Turn off LED ring** button on the device page sends one bodyless `POST /realtime/off` when pressed, in either communication mode. It does not open a realtime session, request new measurements, modify device parameters or change polling. A successful response confirms the request, not the physical LED state. Manual off may also affect an active official app session. Use it for troubleshooting and avoid repeated rapid presses.
+
 If you have a Grünbeck model with LED Ring, the communication between integration and Grünbeck cloud is considered as "operation by user". You should change the configuration of the ring, to only be active _in case of failure_, to avoid permanent light on.
 
 # Known Issues
