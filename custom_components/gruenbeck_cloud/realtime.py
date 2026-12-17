@@ -38,7 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
-_HTTP_REALTIME_WAIT_SECONDS = 5
+_HTTP_REALTIME_WAIT_SECONDS = 0  # Test B: no intentional delay between HTTP calls.
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
