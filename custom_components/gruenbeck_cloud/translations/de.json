@@ -71,8 +71,20 @@
   },
   "entity": {
     "button": {
+      "realtime_enter": {
+        "name": "Realtime Enter senden"
+      },
+      "realtime_refresh": {
+        "name": "Realtime Refresh senden"
+      },
+      "realtime_update": {
+        "name": "Realtime Update lesen"
+      },
       "realtime_off": {
         "name": "LED-Ring ausschalten"
+      },
+      "realtime_leave": {
+        "name": "Realtime Leave senden"
       }
     },
     "select": {

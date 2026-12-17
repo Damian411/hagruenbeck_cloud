@@ -244,6 +244,15 @@ class _GruenbeckCloudApi(RealtimeCloud):
             )
         return data
 
+    async def read_manual_update(self) -> None:
+        """Read raw /update for diagnostics without changing poll data."""
+        device = self.device
+        if device is None:
+            raise PyGruenbeckCloudError("No device selected")
+        # Existing HTTP diagnostics record the sanitized response. Do not mix
+        # this independent read with the automatic session's refresh sample.
+        await self._get_device_infos_request(device, "update")
+
     async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
         """Read device measurements without starting a realtime session."""
         data = await self._get_device_infos_request(device, "update")
