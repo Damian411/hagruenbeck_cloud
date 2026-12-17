@@ -82,8 +82,7 @@ async def test_manual_realtime_button_setup(
         "leave": call.leave_sd(),
     }
     by_command = {
-        entity.translation_key.removeprefix("realtime_"): entity
-        for entity in entities
+        entity.translation_key.removeprefix("realtime_"): entity for entity in entities
     }
     assert set(by_command) == set(commands)
     for command, expected in commands.items():
@@ -233,27 +232,28 @@ async def test_button_visibility_follows_debug_logger(
     # Retain deliberate user hides, and never modify another config entry.
     entries["button.leave"].hidden_by = er.RegistryEntryHider.USER
     entries["button.update"].config_entry_id = "another-entry"
+    api = Mock(realtime_off=AsyncMock())
     entity = button.GruenbeckCloudRealtimeOffButton(
-        Mock(data=Mock(serial_number="serial"), api=Mock(realtime_off=AsyncMock()))
+        Mock(data=Mock(serial_number="serial"), api=api)
     )
     with caplog.at_level(logging.INFO, logger=button.__package__):
-        assert not entity.entity_registry_visible_default
+        assert not bool(entity.entity_registry_visible_default)
         button._sync_debug_visibility(registry, "entry", "serial")
         assert registry.async_update_entity.call_count == 3
         assert entries["button.off"].hidden_by == er.RegistryEntryHider.INTEGRATION
         # Direct service/button activation cannot bypass the debug restriction.
         with pytest.raises(HomeAssistantError, match="Enable Grünbeck Cloud debug"):
             await entity.async_press()
-        entity.coordinator.api.realtime_off.assert_not_awaited()
+        api.realtime_off.assert_not_awaited()
         button._sync_debug_visibility(registry, "entry", "serial")
         assert registry.async_update_entity.call_count == 3
         with caplog.at_level(logging.DEBUG, logger=button.__package__):
-            assert entity.entity_registry_visible_default
+            assert bool(entity.entity_registry_visible_default)
             button._sync_debug_visibility(registry, "entry", "serial")
             assert registry.async_update_entity.call_count == 6
             assert entries["button.off"].hidden_by is None
             await entity.async_press()
-            entity.coordinator.api.realtime_off.assert_awaited_once()
+            api.realtime_off.assert_awaited_once()
         button._sync_debug_visibility(registry, "entry", "serial")
         assert registry.async_update_entity.call_count == 9
         assert entries["button.off"].hidden_by == er.RegistryEntryHider.INTEGRATION
@@ -261,4 +261,4 @@ async def test_button_visibility_follows_debug_logger(
         assert entries["button.update"].hidden_by is None
         with pytest.raises(HomeAssistantError, match="Enable Grünbeck Cloud debug"):
             await entity.async_press()
-        entity.coordinator.api.realtime_off.assert_awaited_once()
+        api.realtime_off.assert_awaited_once()
