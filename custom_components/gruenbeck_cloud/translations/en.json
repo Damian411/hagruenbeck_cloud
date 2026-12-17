@@ -36,8 +36,7 @@
         "description": "Warning for 6-minute polling: Using the Grünbeck app at the same time may interrupt updates in both applications for about an hour. We recommend at least 15 minutes.",
         "data": {
           "communication_mode": "Communication mode",
-          "poll_minutes": "Polling interval",
-          "realtime_off_probe": "HTTP + Realtime: Test /realtime/off once per load (may affect the app)"
+          "poll_minutes": "Polling interval"
         }
       }
     }

@@ -194,6 +194,7 @@ async def test_poll_paths(
         get_water_temperature=AsyncMock(return_value=-9.0),
         enter_sd=AsyncMock(),
         refresh_sd=AsyncMock(),
+        realtime_off=AsyncMock(),
         leave_sd=AsyncMock(),
         connect=AsyncMock(),
     )
@@ -206,7 +207,9 @@ async def test_poll_paths(
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
     coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
-    coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
+    coordinator._http_realtime_session = realtime.HttpRealtimeSession(
+        api, off=api.realtime_off
+    )
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
         cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
             coordinator, dev, **kwargs
@@ -231,9 +234,10 @@ async def test_poll_paths(
             call.refresh_sd(),
             call.wait(5),
             call.refresh_sd(),
-            call.leave_sd(),
             call.wait(5),
             call.get_http_realtime(device),
+            call.realtime_off(),
+            call.leave_sd(),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
             device, 100.0, "HTTP + Realtime"
@@ -246,6 +250,7 @@ async def test_poll_paths(
         api.get_http_realtime.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
+        api.realtime_off.assert_not_awaited()
         api.leave_sd.assert_not_awaited()
         wait.assert_not_awaited()
     api.get_water_temperature.assert_not_awaited()
@@ -279,6 +284,7 @@ async def test_history_schedule_and_no_websocket(
     api.get_device_salt_measurements = AsyncMock(return_value=device)
     api.enter_sd = AsyncMock()
     api.refresh_sd = AsyncMock()
+    api.realtime_off = AsyncMock()
     api.leave_sd = AsyncMock()
     api.connect = AsyncMock()
     api.close = AsyncMock()
@@ -290,7 +296,9 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_parameter_refresh = 0
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
-    coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
+    coordinator._http_realtime_session = realtime.HttpRealtimeSession(
+        api, off=api.realtime_off
+    )
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
         cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
             coordinator, dev, **kwargs
@@ -328,6 +336,7 @@ async def test_history_schedule_and_no_websocket(
     coordinator._refresh_websocket_realtime.assert_not_called()
     assert api.enter_sd.await_count == 4
     assert api.refresh_sd.await_count == 8
+    assert api.realtime_off.await_count == 4
     assert api.leave_sd.await_count == 4
     assert api.get_http_realtime.await_count == 4
     api.connect.assert_not_awaited()

@@ -54,7 +54,6 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
-    CONF_REALTIME_OFF_PROBE,
     DOMAIN,
     EVENT_DEVICE_ALERT,
     SERVICE_PARAM_PARAMETER,
@@ -187,7 +186,7 @@ class _GruenbeckCloudApi(RealtimeCloud):
     """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
     async def realtime_off(self) -> None:
-        """Probe off with the selected device and existing control headers."""
+        """Send off with the selected device and existing control headers."""
         device = self.device
         if device is None:
             raise PyGruenbeckCloudError("No device selected")
@@ -304,11 +303,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
-        probe = self.http_only and config_entry.options.get(
-            CONF_REALTIME_OFF_PROBE, False
-        )
         self._http_realtime_session = HttpRealtimeSession(
-            self.api, off_probe=self.api.realtime_off if probe else None
+            self.api, off=self.api.realtime_off
         )
         self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
