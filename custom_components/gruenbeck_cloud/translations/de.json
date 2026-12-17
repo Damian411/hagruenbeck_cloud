@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck-Kommunikation",
-        "description": "Das Standardintervall beträgt in beiden Kommunikationsmodi 15 Minuten. HTTP + Realtime (bisher HTTP-only) fordert Messwerte aktiv an, versucht die Echtzeitsitzung sofort zu beenden und ruft die Werte nach 10 Sekunden ohne WebSocket ab. Je nach Modell können Messwerte fehlen oder veraltet sein. Keine dauerhafte Echtzeitsitzung. Warnung: Bei einem Abrufintervall von 6 Minuten kann die zusätzliche Nutzung der offiziellen Grünbeck-App zu einer etwa einstündigen Unterbrechung der Messwertaktualisierung in beiden Anwendungen führen. Für die parallele Nutzung werden mindestens 15 Minuten empfohlen.",
+        "description": "Warnhinweis für 6 Minuten: Bei paralleler Nutzung der Grünbeck-App können die Messwerte in beiden Anwendungen etwa eine Stunde lang ausbleiben. Wir empfehlen mindestens 15 Minuten.",
         "data": {
           "communication_mode": "Kommunikationsmodus",
           "poll_minutes": "Abrufintervall"
@@ -524,7 +524,7 @@
     "communication_mode": {
       "options": {
         "websocket": "HTTP + WebSocket (Standard)",
-        "http_only": "HTTP + Realtime"
+        "http_only": "HTTP + Realtime (SE Serie)"
       }
     },
     "poll_minutes": {

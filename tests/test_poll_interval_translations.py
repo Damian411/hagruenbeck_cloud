@@ -14,23 +14,22 @@ _ROOT = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud
             "strings.json",
             "6 minutes (see warning)",
             "15 minutes (default)",
-            "may interrupt measurement updates in both applications for about one hour",
-            "At least 15 minutes is recommended for parallel app use.",
+            "may interrupt updates in both applications for about an hour",
+            "We recommend at least 15 minutes.",
         ),
         (
             "translations/en.json",
             "6 minutes (see warning)",
             "15 minutes (default)",
-            "may interrupt measurement updates in both applications for about one hour",
-            "At least 15 minutes is recommended for parallel app use.",
+            "may interrupt updates in both applications for about an hour",
+            "We recommend at least 15 minutes.",
         ),
         (
             "translations/de.json",
             "6 Minuten (siehe Warnhinweis)",
             "15 Minuten (Standard)",
-            "etwa einstündigen Unterbrechung der Messwertaktualisierung "
-            "in beiden Anwendungen",
-            "Für die parallele Nutzung werden mindestens 15 Minuten empfohlen.",
+            "in beiden Anwendungen etwa eine Stunde lang ausbleiben",
+            "Wir empfehlen mindestens 15 Minuten.",
         ),
     ],
 )
@@ -46,3 +45,9 @@ def test_poll_interval_warning(
     assert labels["15"] == fifteen
     assert warning in description
     assert recommendation in description
+
+    modes = data["selector"]["communication_mode"]["options"]
+    series = "SE Serie" if resource.endswith("de.json") else "SE series"
+    assert modes["http_only"] == f"HTTP + Realtime ({series})"
+    assert set(modes) == {"http_only", "websocket"}
+    assert "HTTP-only" not in description
