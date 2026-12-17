@@ -207,9 +207,7 @@ async def test_poll_paths(
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
     coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
-    coordinator._http_realtime_session = realtime.HttpRealtimeSession(
-        api, off=api.realtime_off
-    )
+    coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
         cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
             coordinator, dev, **kwargs
@@ -230,14 +228,11 @@ async def test_poll_paths(
         assert api.mock_calls == [
             call.get_device_infos(),
             call.get_device_infos_parameters(),
-            call.enter_sd(),
             call.refresh_sd(),
-            call.wait(3),
+            call.wait(5),
             call.refresh_sd(),
-            call.wait(2),
+            call.wait(1),
             call.get_http_realtime(device),
-            call.realtime_off(),
-            call.leave_sd(),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
             device, 100.0, "HTTP + Realtime"
@@ -296,9 +291,7 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_parameter_refresh = 0
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
-    coordinator._http_realtime_session = realtime.HttpRealtimeSession(
-        api, off=api.realtime_off
-    )
+    coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._refresh_http_realtime = lambda dev, **kwargs: (
         cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
             coordinator, dev, **kwargs
@@ -334,10 +327,10 @@ async def test_history_schedule_and_no_websocket(
     assert api.get_device_salt_measurements.await_count == 3
     assert coordinator.update_interval == timedelta(minutes=15)
     coordinator._refresh_websocket_realtime.assert_not_called()
-    assert api.enter_sd.await_count == 4
+    api.enter_sd.assert_not_awaited()
     assert api.refresh_sd.await_count == 8
-    assert api.realtime_off.await_count == 4
-    assert api.leave_sd.await_count == 4
+    api.realtime_off.assert_not_awaited()
+    api.leave_sd.assert_not_awaited()
     assert api.get_http_realtime.await_count == 4
     api.connect.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)

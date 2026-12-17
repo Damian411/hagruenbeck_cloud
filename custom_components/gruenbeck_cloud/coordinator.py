@@ -312,9 +312,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
-        self._http_realtime_session = HttpRealtimeSession(
-            self.api, off=self.api.realtime_off
-        )
+        self._http_realtime_session = HttpRealtimeSession(self.api)
         self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=self._poll_interval

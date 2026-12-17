@@ -87,7 +87,7 @@ async def test_same_poll_refresh_sample(
     payload = _REFRESH.copy()
     api.refresh_sd.side_effect = lambda: device.update_from_http_response(payload)
     monkeypatch.setattr(realtime, "sleep", AsyncMock())
-    session = realtime.HttpRealtimeSession(api, off=api.off)
+    session = realtime.HttpRealtimeSession(api)
 
     async def read_update() -> None:
         assert device.http_refresh_sample is not None
@@ -193,13 +193,13 @@ async def test_outside_http_session(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_recoverable_enter_failure_clears_capture(device: ExtendedDevice) -> None:
+async def test_first_refresh_failure_clears_capture(device: ExtendedDevice) -> None:
     """Reset an old capture before a session and clear it after the read."""
     device.http_refresh_sample = {"hwaterusage0": 89}
     api = Mock(
         device=device,
-        enter_sd=AsyncMock(side_effect=TimeoutError),
-        refresh_sd=AsyncMock(),
+        enter_sd=AsyncMock(),
+        refresh_sd=AsyncMock(side_effect=TimeoutError),
         off=AsyncMock(),
         leave_sd=AsyncMock(),
     )
@@ -207,12 +207,13 @@ async def test_recoverable_enter_failure_clears_capture(device: ExtendedDevice) 
     async def read_update() -> None:
         assert device.http_refresh_sample == {}
 
-    session = realtime.HttpRealtimeSession(api, off=api.off)
+    session = realtime.HttpRealtimeSession(api)
     assert not await session.refresh(read_update)
     _assert_capture_cleared(device)
-    api.refresh_sd.assert_not_awaited()
-    api.off.assert_awaited_once()
-    api.leave_sd.assert_awaited_once()
+    api.refresh_sd.assert_awaited_once()
+    api.enter_sd.assert_not_awaited()
+    api.off.assert_not_awaited()
+    api.leave_sd.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -226,12 +227,13 @@ async def test_cancelled_session_clears_capture(device: ExtendedDevice) -> None:
         leave_sd=AsyncMock(),
     )
     read_update = AsyncMock()
-    session = realtime.HttpRealtimeSession(api, off=api.off)
+    session = realtime.HttpRealtimeSession(api)
     with pytest.raises(asyncio.CancelledError):
         await session.refresh(read_update)
     _assert_capture_cleared(device)
-    api.off.assert_awaited_once()
-    api.leave_sd.assert_awaited_once()
+    api.enter_sd.assert_not_awaited()
+    api.off.assert_not_awaited()
+    api.leave_sd.assert_not_awaited()
     read_update.assert_not_awaited()
 
 
