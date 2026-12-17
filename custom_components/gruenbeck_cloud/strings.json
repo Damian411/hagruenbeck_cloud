@@ -43,8 +43,20 @@
   },
   "entity": {
     "button": {
+      "realtime_enter": {
+        "name": "Send realtime enter"
+      },
+      "realtime_refresh": {
+        "name": "Send realtime refresh"
+      },
+      "realtime_update": {
+        "name": "Read realtime update"
+      },
       "realtime_off": {
         "name": "Turn off LED ring"
+      },
+      "realtime_leave": {
+        "name": "Send realtime leave"
       }
     },
     "binary_sensor": {
