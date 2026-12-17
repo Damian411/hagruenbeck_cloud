@@ -416,3 +416,39 @@ def test_websocket_counts_and_scope(caplog: pytest.LogCaptureFixture) -> None:
     assert "'observed_data_frames': 1" in caplog.text
     assert "API diagnostics [WebSocket end]" in caplog.text
     assert "secret-" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("payload", "marker"),
+    [
+        ({}, "{}"),
+        ([], "[]"),
+        ("", "<empty response>"),
+        ("OK", "OK"),
+        (False, "False"),
+        (None, "None"),
+        ("secret-body", "<redacted>"),
+        ("{secret-invalid", "<redacted>"),
+        (
+            '{"active":false,"token":"secret-token"}',
+            "{'active': False, 'token': '<redacted>'}",
+        ),
+        (
+            {"data": [{"value": 0, "serialNumber": "secret-serial"}]},
+            "{'data': [{'value': 0, 'serialNumber': '<redacted>'}]}",
+        ),
+    ],
+)
+def test_off_probe_diagnostics(
+    payload: object, marker: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Show sanitized off responses alongside status and timing."""
+    path = "/api/devices/secret-device/realtime/off"
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        api_debug.API_LOGGER.debug(
+            "Requesting URL %s with method %s", _url(path), "POST"
+        )
+        _http_log(path, payload)
+    assert "POST /realtime/off status=200 elapsed=" in caplog.text
+    assert f"[HTTP /realtime/off] status=200: {marker}" in caplog.text
+    assert "secret-" not in caplog.text

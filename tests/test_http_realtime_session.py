@@ -311,3 +311,78 @@ async def test_interrupted_probe(
     wait.assert_awaited_once_with(5)
     api.leave_sd.assert_awaited_once()
     api.read_update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_off_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use only the selected device and the existing authenticated transport."""
+    api = cloud._GruenbeckCloudApi("user", "password")
+    monkeypatch.setattr(api, "_device", Mock(id="series/synthetic"))
+    monkeypatch.setattr(api, "_get_web_access_token", AsyncMock(return_value="test"))
+    request = AsyncMock(return_value={"ignored": True})
+    monkeypatch.setattr(api, "_http_request", request)
+    await api.realtime_off()
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    args = request.await_args.kwargs
+    assert args["method"] == "POST"
+    assert args["url"].path == "/api/devices/series/synthetic/realtime/off"
+    assert args["url"].query["api-version"] == cloud.API_VERSION
+    assert args["headers"]["Authorization"] == "Bearer test"
+    assert args["json_data"] == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error", [None, TimeoutError, PyGruenbeckCloudResponseStatusError]
+)
+async def test_off_probe_once(
+    api: Mock,
+    wait: AsyncMock,
+    error: type[Exception] | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Even a failed probe must not replace the sample or run twice."""
+    probe = AsyncMock(side_effect=error("secret") if error else None)
+    api.attach_mock(probe, "off")
+    session = realtime.HttpRealtimeSession(api, off_probe=probe)
+    with caplog.at_level(logging.DEBUG, logger=realtime.__name__):
+        assert await session.refresh(api.read_update)
+        assert api.mock_calls[-4:] == [
+            call.leave_sd(),
+            call.wait(5),
+            call.read_update(),
+            call.off(),
+        ]
+        assert await session.refresh(api.read_update)
+    probe.assert_awaited_once()
+    assert wait.await_count == 4
+    assert "secret" not in caplog.text
+    assert ("failed" if error else "succeeded") in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["enter_sd", "refresh_sd", "leave_sd"])
+async def test_skip_off_after_control_failure(
+    api: Mock, wait: AsyncMock, stage: str
+) -> None:
+    """A failed control request must never trigger the optional probe."""
+    probe = AsyncMock()
+    session = realtime.HttpRealtimeSession(api, off_probe=probe)
+    getattr(api, stage).side_effect = TimeoutError()
+    await session.refresh(api.read_update)
+    probe.assert_not_awaited()
+    api.read_update.assert_awaited_once()
+    assert wait.await_count == (2 if stage == "leave_sd" else 0)
+
+
+@pytest.mark.asyncio
+async def test_cancel_off_probe(api: Mock, wait: AsyncMock) -> None:
+    """Preserve cancellation and never replay the interrupted POST."""
+    probe = AsyncMock(side_effect=asyncio.CancelledError())
+    session = realtime.HttpRealtimeSession(api, off_probe=probe)
+    with pytest.raises(asyncio.CancelledError):
+        await session.refresh(api.read_update)
+    assert await session.refresh(api.read_update)
+    probe.assert_awaited_once()
+    assert wait.await_count == 4
