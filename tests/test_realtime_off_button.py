@@ -162,7 +162,10 @@ def test_off_button_translation(resource: str, name: str) -> None:
     root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
     data = json.loads((root / resource).read_text(encoding="utf-8"))
     buttons = data["entity"]["button"]
-    assert buttons["realtime_off"]["name"] == name
+    assert buttons["realtime_off"]["name"] == f"P4 – {name}"
+    commands = ("enter", "refresh", "update", "off", "leave")
+    for phase, command in enumerate(commands, start=1):
+        assert buttons[f"realtime_{command}"]["name"].startswith(f"P{phase} – ")
     assert set(buttons) >= {
         "realtime_enter",
         "realtime_refresh",
