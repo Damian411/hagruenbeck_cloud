@@ -323,6 +323,7 @@ async def test_off_request(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(api, "_http_request", request)
     await api.realtime_off()
     request.assert_awaited_once()
+    assert request.await_args is not None
     args = request.await_args.kwargs
     assert args["method"] == "POST"
     assert args["url"].path == "/api/devices/series/synthetic/realtime/off"
