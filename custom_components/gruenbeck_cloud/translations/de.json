@@ -72,19 +72,19 @@
   "entity": {
     "button": {
       "realtime_enter": {
-        "name": "Realtime Enter senden"
+        "name": "P1 – Realtime Enter senden"
       },
       "realtime_refresh": {
-        "name": "Realtime Refresh senden"
+        "name": "P2 – Realtime Refresh senden"
       },
       "realtime_update": {
-        "name": "Realtime Update lesen"
+        "name": "P3 – Realtime Update lesen"
       },
       "realtime_off": {
-        "name": "LED-Ring ausschalten"
+        "name": "P4 – LED-Ring ausschalten"
       },
       "realtime_leave": {
-        "name": "Realtime Leave senden"
+        "name": "P5 – Realtime Leave senden"
       }
     },
     "select": {

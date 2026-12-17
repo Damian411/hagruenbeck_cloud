@@ -44,19 +44,19 @@
   "entity": {
     "button": {
       "realtime_enter": {
-        "name": "Send realtime enter"
+        "name": "P1 – Send realtime enter"
       },
       "realtime_refresh": {
-        "name": "Send realtime refresh"
+        "name": "P2 – Send realtime refresh"
       },
       "realtime_update": {
-        "name": "Read realtime update"
+        "name": "P3 – Read realtime update"
       },
       "realtime_off": {
-        "name": "Turn off LED ring"
+        "name": "P4 – Turn off LED ring"
       },
       "realtime_leave": {
-        "name": "Send realtime leave"
+        "name": "P5 – Send realtime leave"
       }
     },
     "binary_sensor": {
