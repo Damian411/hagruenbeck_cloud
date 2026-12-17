@@ -35,6 +35,7 @@ _ENDPOINTS = {
     "realtime/enter": "/realtime/enter",
     "realtime/refresh": "/realtime/refresh",
     "realtime/leave": "/realtime/leave",
+    "realtime/off": "/realtime/off",
     "regenerate": "/regenerate",
 }
 # Match normalized keys (case and punctuation independent). Protect known
@@ -361,6 +362,33 @@ def observe_websocket() -> Iterator[None]:
                 _LOGGER.debug("API diagnostics [WebSocket end]: %s", stats.snapshot())
 
 
+def _off_response(payload: object) -> object:
+    """Expose the probe response through the existing privacy filter."""
+    if isinstance(payload, str):
+        text = payload.strip()
+        if not text:
+            return "<empty response>"
+        if text.lower() in {
+            "ok",
+            "off",
+            "success",
+            "failed",
+            "error",
+            "accepted",
+            "true",
+            "false",
+            "null",
+        }:
+            return text
+        if not text.startswith(("{", "[")):
+            return _REDACTED
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError):
+            return _REDACTED
+    return redact_payload(payload)
+
+
 def _log_http_response(args: tuple[object, ...]) -> None:
     """Log only structured device responses, never login or negotiation bodies."""
     if len(args) != 3:
@@ -379,7 +407,10 @@ def _log_http_response(args: tuple[object, ...]) -> None:
             status,
             monotonic() - timing[2],
         )
-    if isinstance(payload, (dict, list)):
+    safe_payload: object
+    if source == "/realtime/off":
+        safe_payload = _off_response(payload)
+    elif isinstance(payload, (dict, list)):
         safe_payload = redact_payload(payload)
     else:
         safe_payload = "<empty response>" if payload == "" else "<non-JSON response>"

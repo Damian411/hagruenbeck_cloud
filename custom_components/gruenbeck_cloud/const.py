@@ -14,6 +14,7 @@ CONF_DEVICE_ID: Final = "device_id"
 # Retain the stored key for the renamed HTTP + Realtime mode.
 CONF_HTTP_ONLY: Final = "http_only"
 CONF_POLL_MINUTES: Final = "poll_minutes"
+CONF_REALTIME_OFF_PROBE: Final = "realtime_off_probe"
 DEFAULT_POLL_MINUTES: Final = 15
 POLL_MINUTES: Final = (6, 15, 30, 60)
 

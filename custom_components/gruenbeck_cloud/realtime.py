@@ -47,12 +47,40 @@ _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 class HttpRealtimeSession:
     """Request a short realtime sample without opening a WebSocket."""
 
-    def __init__(self, api: PyGruenbeckCloud) -> None:
+    def __init__(
+        self,
+        api: PyGruenbeckCloud,
+        *,
+        off_probe: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         """Serialize sessions and coordinate cleanup with disconnect."""
         self.api = api
         self._lock = asyncio.Lock()
         self._closed = False
         self._remaining_probes = _HTTP_REFRESH_PROBES
+        self._off_probe = off_probe
+
+    async def _probe_off(self) -> None:
+        """Consume the opt-in probe before sending, even on failure or cancellation."""
+        probe, self._off_probe = self._off_probe, None
+        if probe is None:
+            return
+        started = monotonic()
+        _LOGGER.debug("HTTP realtime off probe started")
+        status = "cancelled"
+        try:
+            async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                await probe()
+            status = "succeeded"
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            status = "failed"
+            _LOGGER.debug("HTTP realtime off probe failed: %s", type(err).__name__)
+        finally:
+            _LOGGER.debug(
+                "HTTP realtime off probe %s elapsed=%.3fs",
+                status,
+                monotonic() - started,
+            )
 
     async def refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
         """Request realtime data, then read /update exactly once when possible."""
@@ -78,6 +106,7 @@ class HttpRealtimeSession:
         """Return whether enter/refresh succeeded, not whether data is fresh."""
         started = monotonic()
         stage = "enter"
+        control_failed = False
         refreshed = False
         waited = False
         left = False
@@ -108,6 +137,7 @@ class HttpRealtimeSession:
                 TypeError,
             ) as err:
                 _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
+                control_failed = True
             finally:
                 # Even a failed or cancelled enter may have reached the server.
                 # Always attempt leave, even if cancelled during the first wait.
@@ -125,6 +155,8 @@ class HttpRealtimeSession:
             # Read once after cleanup, even if a control request failed.
             # Never retry realtime or open a socket in this poll.
             await read_update()
+            if left and not control_failed and self._off_probe is not None:
+                await self._probe_off()
             return refreshed
         finally:
             debug_snapshot(

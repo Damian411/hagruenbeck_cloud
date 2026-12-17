@@ -33,6 +33,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
+    CONF_REALTIME_OFF_PROBE,
     DOMAIN,
     POLL_MINUTES,
     resolve_poll_minutes,
@@ -312,6 +313,10 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
                             }
                         }
                     ),
+                    vol.Optional(
+                        CONF_REALTIME_OFF_PROBE,
+                        default=self._entry.options.get(CONF_REALTIME_OFF_PROBE, False),
+                    ): selector({"boolean": {}}),
                 }
             ),
         )

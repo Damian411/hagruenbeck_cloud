@@ -13,6 +13,7 @@ from typing import Any
 
 from aiohttp import ClientError
 from marshmallow import ValidationError
+from yarl import URL
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -32,6 +33,11 @@ from homeassistant.util import dt as dt_util
 from .api.const import (
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
     API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+    API_HOST,
+    API_SCHEME,
+    API_VERSION,
+    PARAM_NAME_ACCESS_TOKEN,
+    WEB_REQUESTS,
 )
 from .api.exceptions import (
     PyGruenbeckCloudConnectionError,
@@ -48,6 +54,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
+    CONF_REALTIME_OFF_PROBE,
     DOMAIN,
     EVENT_DEVICE_ALERT,
     SERVICE_PARAM_PARAMETER,
@@ -179,6 +186,28 @@ def _apply_websocket_sample(device: ExtendedDevice) -> None:
 class _GruenbeckCloudApi(RealtimeCloud):
     """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
+    async def realtime_off(self) -> None:
+        """Probe off with the selected device and existing control headers."""
+        device = self.device
+        if device is None:
+            raise PyGruenbeckCloudError("No device selected")
+        token = await self._get_web_access_token()
+        headers = self._placeholder_to_values_dict(
+            WEB_REQUESTS["leave_sd"]["headers"], {PARAM_NAME_ACCESS_TOKEN: token}
+        )
+        await self._http_request(
+            url=URL.build(
+                scheme=API_SCHEME,
+                host=API_HOST,
+                path=f"/api/devices/{device.id}/realtime/off",
+                query={"api-version": API_VERSION},
+            ),
+            method="POST",
+            headers=headers,
+            json_data={},
+            expected_status_codes=[200, 202, 204],
+        )
+
     async def set_device(self, device: Device, init: bool = True) -> None:
         """Keep the upstream device interface while preserving extra measurements."""
         await super().set_device(ExtendedDevice.wrap(device), init=init)
@@ -275,7 +304,12 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
-        self._http_realtime_session = HttpRealtimeSession(self.api)
+        probe = self.http_only and config_entry.options.get(
+            CONF_REALTIME_OFF_PROBE, False
+        )
+        self._http_realtime_session = HttpRealtimeSession(
+            self.api, off_probe=self.api.realtime_off if probe else None
+        )
         self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=self._poll_interval

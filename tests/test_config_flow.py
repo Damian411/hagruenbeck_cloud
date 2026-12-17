@@ -23,6 +23,7 @@ from custom_components.gruenbeck_cloud.const import (
     CONF_DEVICE_ID,
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
+    CONF_REALTIME_OFF_PROBE,
     DOMAIN,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER
@@ -195,7 +196,11 @@ async def test_options_form(options: dict[str, Any], mode: str, interval: str) -
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "init"
     schema = cast(vol.Schema, result["data_schema"])
-    assert schema({}) == {"communication_mode": mode, CONF_POLL_MINUTES: interval}
+    assert schema({}) == {
+        "communication_mode": mode,
+        CONF_POLL_MINUTES: interval,
+        CONF_REALTIME_OFF_PROBE: False,
+    }
     selectors = {key.schema: value for key, value in schema.schema.items()}
     for key, choices in (
         ("communication_mode", ["websocket", "http_only"]),
@@ -223,6 +228,7 @@ async def test_options_preserve_existing_settings(mode: str, minutes: str) -> No
     assert result["data"] == {
         CONF_HTTP_ONLY: mode == "http_only",
         CONF_POLL_MINUTES: minutes,
+        CONF_REALTIME_OFF_PROBE: False,
         CONF_ALARM_NOTIFICATIONS: True,
     }
     assert flow._entry.options == original
@@ -420,3 +426,16 @@ async def test_reauth_failure_preserves_credentials(
     entries.async_schedule_reload.assert_not_called()
     assert entry.data == old_data
     assert "synthetic-reauth-secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_off_probe_opt_in() -> None:
+    """Save an explicit probe selection independently of the polling interval."""
+    flow = flows.GruenbeckOptionsFlow(Mock(options={}))
+    form = await flow.async_step_init()
+    data = cast(vol.Schema, form["data_schema"])(
+        {"communication_mode": "http_only", CONF_REALTIME_OFF_PROBE: True}
+    )
+    result = await flow.async_step_init(data)
+    assert result["data"][CONF_REALTIME_OFF_PROBE] is True
+    assert result["data"][CONF_HTTP_ONLY] is True
