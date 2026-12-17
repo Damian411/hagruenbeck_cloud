@@ -199,7 +199,6 @@ async def test_options_form(options: dict[str, Any], mode: str, interval: str) -
     assert schema({}) == {
         "communication_mode": mode,
         CONF_POLL_MINUTES: interval,
-        CONF_REALTIME_OFF_PROBE: False,
     }
     selectors = {key.schema: value for key, value in schema.schema.items()}
     for key, choices in (
@@ -228,7 +227,6 @@ async def test_options_preserve_existing_settings(mode: str, minutes: str) -> No
     assert result["data"] == {
         CONF_HTTP_ONLY: mode == "http_only",
         CONF_POLL_MINUTES: minutes,
-        CONF_REALTIME_OFF_PROBE: False,
         CONF_ALARM_NOTIFICATIONS: True,
     }
     assert flow._entry.options == original
@@ -429,13 +427,16 @@ async def test_reauth_failure_preserves_credentials(
 
 
 @pytest.mark.asyncio
-async def test_off_probe_opt_in() -> None:
-    """Save an explicit probe selection independently of the polling interval."""
-    flow = flows.GruenbeckOptionsFlow(Mock(options={}))
-    form = await flow.async_step_init()
-    data = cast(vol.Schema, form["data_schema"])(
-        {"communication_mode": "http_only", CONF_REALTIME_OFF_PROBE: True}
+@pytest.mark.parametrize("legacy_probe", [True, False])
+async def test_legacy_off_probe_option(legacy_probe: bool) -> None:
+    """Keep old stored settings without exposing the obsolete probe selector."""
+    flow = flows.GruenbeckOptionsFlow(
+        Mock(options={CONF_REALTIME_OFF_PROBE: legacy_probe})
     )
+    form = await flow.async_step_init()
+    schema = cast(vol.Schema, form["data_schema"])
+    data = schema({"communication_mode": "http_only"})
+    assert CONF_REALTIME_OFF_PROBE not in data
     result = await flow.async_step_init(data)
-    assert result["data"][CONF_REALTIME_OFF_PROBE] is True
+    assert result["data"][CONF_REALTIME_OFF_PROBE] is legacy_probe
     assert result["data"][CONF_HTTP_ONLY] is True

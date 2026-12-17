@@ -39,7 +39,6 @@ _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
 _HTTP_REALTIME_WAIT_SECONDS = 5
-_HTTP_REFRESH_PROBES = 4
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -51,33 +50,29 @@ class HttpRealtimeSession:
         self,
         api: PyGruenbeckCloud,
         *,
-        off_probe: Callable[[], Awaitable[None]] | None = None,
+        off: Callable[[], Awaitable[None]],
     ) -> None:
         """Serialize sessions and coordinate cleanup with disconnect."""
         self.api = api
         self._lock = asyncio.Lock()
         self._closed = False
-        self._remaining_probes = _HTTP_REFRESH_PROBES
-        self._off_probe = off_probe
+        self._off = off
 
-    async def _probe_off(self) -> None:
-        """Consume the opt-in probe before sending, even on failure or cancellation."""
-        probe, self._off_probe = self._off_probe, None
-        if probe is None:
-            return
+    async def _turn_off(self) -> None:
+        """Attempt the app's LED-off control without discarding the sample."""
         started = monotonic()
-        _LOGGER.debug("HTTP realtime off probe started")
+        _LOGGER.debug("HTTP realtime off started")
         status = "cancelled"
         try:
             async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
-                await probe()
+                await self._off()
             status = "succeeded"
         except Exception as err:  # pylint: disable=broad-exception-caught
             status = "failed"
-            _LOGGER.debug("HTTP realtime off probe failed: %s", type(err).__name__)
+            _LOGGER.warning("HTTP realtime off failed: %s", type(err).__name__)
         finally:
             _LOGGER.debug(
-                "HTTP realtime off probe %s elapsed=%.3fs",
+                "HTTP realtime off %s elapsed=%.3fs",
                 status,
                 monotonic() - started,
             )
@@ -106,7 +101,6 @@ class HttpRealtimeSession:
         """Return whether enter/refresh succeeded, not whether data is fresh."""
         started = monotonic()
         stage = "enter"
-        control_failed = False
         refreshed = False
         waited = False
         left = False
@@ -118,11 +112,8 @@ class HttpRealtimeSession:
                 await self._request_refresh(1)
                 refreshed = True
                 await sleep(_HTTP_REALTIME_WAIT_SECONDS)
-                if self._remaining_probes:
-                    # Count attempts even on failure. Never retry a probe.
-                    self._remaining_probes -= 1
-                    stage = "refresh 2"
-                    await self._request_refresh(2)
+                stage = "refresh 2"
+                await self._request_refresh(2)
             except PyGruenbeckCloudMissingAuthTokenError:
                 raise
             except (
@@ -137,38 +128,40 @@ class HttpRealtimeSession:
                 TypeError,
             ) as err:
                 _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
-                control_failed = True
-            finally:
-                # Even a failed or cancelled enter may have reached the server.
-                # Always attempt leave, even if cancelled during the first wait.
-                try:
-                    async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
-                        await self.api.leave_sd()
-                    left = True
-                except Exception as err:  # pylint: disable=broad-exception-caught
-                    _LOGGER.warning(
-                        "HTTP realtime leave failed: %s", type(err).__name__
-                    )
             if refreshed:
                 await sleep(_HTTP_REALTIME_WAIT_SECONDS)
                 waited = True
-            # Read once after cleanup, even if a control request failed.
-            # Never retry realtime or open a socket in this poll.
+            # Read while the session is active, even after a recoverable control
+            # failure. Never retry realtime or open a socket in this poll.
             await read_update()
-            if left and not control_failed and self._off_probe is not None:
-                await self._probe_off()
             return refreshed
         finally:
-            debug_snapshot(
-                "HTTP realtime session",
-                lambda: {
-                    "elapsed_seconds": monotonic() - started,
-                    "refresh_succeeded": refreshed,
-                    "wait_seconds": 2 * _HTTP_REALTIME_WAIT_SECONDS,
-                    "wait_completed": waited,
-                    "leave_succeeded": left,
-                },
-            )
+            # A failed or cancelled enter may already have reached the server.
+            # Off and leave are separate controls; always attempt leave even
+            # if off fails or is cancelled. Do not retry either request.
+            try:
+                try:
+                    await self._turn_off()
+                finally:
+                    try:
+                        async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                            await self.api.leave_sd()
+                        left = True
+                    except Exception as err:  # pylint: disable=broad-exception-caught
+                        _LOGGER.warning(
+                            "HTTP realtime leave failed: %s", type(err).__name__
+                        )
+            finally:
+                debug_snapshot(
+                    "HTTP realtime session",
+                    lambda: {
+                        "elapsed_seconds": monotonic() - started,
+                        "refresh_succeeded": refreshed,
+                        "wait_seconds": 2 * _HTTP_REALTIME_WAIT_SECONDS,
+                        "wait_completed": waited,
+                        "leave_succeeded": left,
+                    },
+                )
 
     async def close(self) -> None:
         """Wait for in-flight session cleanup before closing the API client."""
