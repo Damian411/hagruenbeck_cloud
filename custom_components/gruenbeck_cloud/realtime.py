@@ -38,9 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
-_HTTP_REALTIME_FIRST_WAIT_SECONDS = 3
-_HTTP_REALTIME_SECOND_WAIT_SECONDS = 2
-_HTTP_REALTIME_DELAYED_OFF_SECONDS = (15, 55)
+_HTTP_REALTIME_FIRST_WAIT_SECONDS = 5
+_HTTP_REALTIME_SECOND_WAIT_SECONDS = 5
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -59,31 +58,6 @@ class HttpRealtimeSession:
         self._lock = asyncio.Lock()
         self._closed = False
         self._off = off
-        self._delayed_off_handles: list[asyncio.TimerHandle] = []
-        self._delayed_off_tasks: list[asyncio.Task[None]] = []
-
-    async def _clear_delayed_off(self) -> None:
-        """Cancel pending timers and finish any off requests already started."""
-        for handle in self._delayed_off_handles:
-            handle.cancel()
-        self._delayed_off_handles.clear()
-        if self._delayed_off_tasks:
-            await asyncio.gather(*self._delayed_off_tasks, return_exceptions=True)
-            self._delayed_off_tasks.clear()
-
-    def _start_delayed_off(self, delay: int) -> None:
-        """Start a bounded off request when its post-leave timer expires."""
-        _LOGGER.debug("HTTP realtime delayed off +%ss after leave", delay)
-        self._delayed_off_tasks.append(asyncio.create_task(self._turn_off()))
-
-    def _schedule_delayed_off(self) -> None:
-        """Schedule both off requests relative to successful leave completion."""
-        loop = asyncio.get_running_loop()
-        for delay in _HTTP_REALTIME_DELAYED_OFF_SECONDS:
-            self._delayed_off_handles.append(
-                loop.call_later(delay, self._start_delayed_off, delay)
-            )
-        _LOGGER.debug("HTTP realtime delayed off scheduled at +15s and +55s")
 
     async def _turn_off(self) -> None:
         """Attempt the app's LED-off control without discarding the sample."""
@@ -109,7 +83,6 @@ class HttpRealtimeSession:
         async with self._lock:
             if self._closed:
                 raise PyGruenbeckCloudError("HTTP realtime session is closed")
-            await self._clear_delayed_off()
             device = self.api.device
             if isinstance(device, ExtendedDevice):
                 device.http_refresh_sample = {}
@@ -165,7 +138,7 @@ class HttpRealtimeSession:
         finally:
             # A failed or cancelled enter may already have reached the server.
             # Off and leave are separate controls; always attempt leave even
-            # if off fails or is cancelled. Delayed off is a separate experiment.
+            # if off fails or is cancelled.
             try:
                 try:
                     await self._turn_off()
@@ -192,15 +165,12 @@ class HttpRealtimeSession:
                         "leave_succeeded": left,
                     },
                 )
-        if refreshed and left:
-            self._schedule_delayed_off()
         return refreshed
 
     async def close(self) -> None:
         """Wait for in-flight session cleanup before closing the API client."""
         async with self._lock:
             self._closed = True
-            await self._clear_delayed_off()
 
 
 class RealtimeCloud(DiagnosticGruenbeckCloud):

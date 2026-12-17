@@ -43,119 +43,32 @@ async def test_successful_http_session(api: Mock, wait: AsyncMock) -> None:
     assert api.mock_calls == [
         call.enter_sd(),
         call.refresh_sd(),
-        call.wait(3),
+        call.wait(5),
         call.refresh_sd(),
-        call.wait(2),
+        call.wait(5),
         call.read_update(),
         call.off(),
         call.leave_sd(),
     ]
-    assert wait.await_args_list == [call(3), call(2)]
+    assert wait.await_args_list == [call(5), call(5)]
     api.connect.assert_not_awaited()
     await session.close()
 
 
 @pytest.mark.asyncio
-async def test_delayed_off_after_leave(
-    api: Mock,
-    wait: AsyncMock,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Schedule two independent post-leave deadlines without delaying the read."""
-    session = realtime.HttpRealtimeSession(api, off=api.off)
-    loop = asyncio.get_running_loop()
-    schedule = Mock(side_effect=[Mock(), Mock()])
-    with monkeypatch.context() as patch:
-        patch.setattr(loop, "call_later", schedule)
-        assert await session.refresh(api.read_update)
-    assert schedule.call_args_list == [
-        call(15, session._start_delayed_off, 15),
-        call(55, session._start_delayed_off, 55),
-    ]
-    assert api.mock_calls[-3:] == [call.read_update(), call.off(), call.leave_sd()]
-    api.off.assert_awaited_once()
-    # Fire the timers separately. A failed first delayed off must not prevent
-    # the second one from running.
-    api.off.side_effect = [TimeoutError("secret"), None]
-    with caplog.at_level(logging.DEBUG, logger=realtime.__name__):
-        for scheduled in schedule.call_args_list:
-            _, callback, delay = scheduled.args
-            callback(delay)
-            await asyncio.sleep(0)
-    await session.close()
-    assert api.off.await_count == 3
-    api.leave_sd.assert_awaited_once()
-    assert "delayed off +15s after leave" in caplog.text
-    assert "delayed off +55s after leave" in caplog.text
-    assert "secret" not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_pending_delayed_off_cancelled_before_next_poll_and_close(
+async def test_no_delayed_off_after_leave(
     api: Mock, wait: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Prevent old timers from extending into a new integration session."""
-    session = realtime.HttpRealtimeSession(api, off=api.off)
-    handles = [Mock() for _ in range(4)]
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            asyncio.get_running_loop(), "call_later", Mock(side_effect=handles)
-        )
-        assert await session.refresh(api.read_update)
-        assert await session.refresh(api.read_update)
-        for handle in handles[:2]:
-            handle.cancel.assert_called_once()
-        for handle in handles[2:]:
-            handle.cancel.assert_not_called()
-        await session.close()
-    for handle in handles:
-        handle.cancel.assert_called_once()
-    assert api.off.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_new_poll_waits_for_inflight_delayed_off(
-    api: Mock, wait: AsyncMock
-) -> None:
-    """Do not start a new enter while an old delayed off is in flight."""
-    session = realtime.HttpRealtimeSession(api, off=api.off)
-    assert await session.refresh(api.read_update)
-    started = asyncio.Event()
-    resume = asyncio.Event()
-
-    async def blocked_off() -> None:
-        started.set()
-        await resume.wait()
-
-    api.off.side_effect = blocked_off
-    session._start_delayed_off(15)
-    await started.wait()
-    poll = asyncio.create_task(session.refresh(api.read_update))
-    await asyncio.sleep(0)
-    try:
-        assert not poll.done()
-        api.enter_sd.assert_awaited_once()
-    finally:
-        resume.set()
-        api.off.side_effect = None
-        await poll
-        await session.close()
-    assert api.enter_sd.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_no_delayed_off_after_failed_leave(
-    api: Mock, wait: AsyncMock, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only schedule post-leave requests after successful leave."""
+    """Never schedule additional off requests after the session ends."""
     session = realtime.HttpRealtimeSession(api, off=api.off)
     schedule = Mock()
-    monkeypatch.setattr(session, "_schedule_delayed_off", schedule)
-    api.leave_sd.side_effect = TimeoutError()
-    assert await session.refresh(api.read_update)
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio.get_running_loop(), "call_later", schedule)
+        assert await session.refresh(api.read_update)
+        await session.close()
     schedule.assert_not_called()
-    await session.close()
+    api.off.assert_awaited_once()
+    api.leave_sd.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -217,9 +130,9 @@ async def test_cancellation_cleans_up(api: Mock, wait: AsyncMock, stage: str) ->
     if stage != "enter_sd":
         expected.append(call.refresh_sd())
     if stage in ("wait", "off", "leave_sd", "read_update"):
-        expected.append(call.wait(3))
+        expected.append(call.wait(5))
     if stage in ("off", "leave_sd", "read_update"):
-        expected.extend([call.refresh_sd(), call.wait(2), call.read_update()])
+        expected.extend([call.refresh_sd(), call.wait(5), call.read_update()])
     expected.extend([call.off(), call.leave_sd()])
     assert api.mock_calls == expected
 
@@ -235,7 +148,7 @@ async def test_update_failure_preserves_primary_error(
     session = realtime.HttpRealtimeSession(api, off=api.off)
     with pytest.raises(RuntimeError, match="primary"):
         await session.refresh(api.read_update)
-    assert wait.await_args_list == [call(3), call(2)]
+    assert wait.await_args_list == [call(5), call(5)]
     api.read_update.assert_awaited_once()
     api.off.assert_awaited_once()
     api.leave_sd.assert_awaited_once()
@@ -255,15 +168,15 @@ async def test_leave_failure_is_logged_without_retry(
     assert api.mock_calls == [
         call.enter_sd(),
         call.refresh_sd(),
-        call.wait(3),
+        call.wait(5),
         call.refresh_sd(),
-        call.wait(2),
+        call.wait(5),
         call.read_update(),
         call.off(),
         call.leave_sd(),
     ]
     api.read_update.assert_awaited_once()
-    assert wait.await_args_list == [call(3), call(2)]
+    assert wait.await_args_list == [call(5), call(5)]
     api.connect.assert_not_awaited()
 
 
@@ -333,7 +246,7 @@ async def test_close_waits_for_cleanup(api: Mock, wait: AsyncMock) -> None:
     api.leave_sd.side_effect = blocked_leave
     poll = asyncio.create_task(session.refresh(api.read_update))
     await leaving.wait()
-    assert wait.await_args_list == [call(3), call(2)]
+    assert wait.await_args_list == [call(5), call(5)]
     api.read_update.assert_awaited_once()
     api.off.assert_awaited_once()
     closing = asyncio.create_task(session.close())
@@ -345,9 +258,9 @@ async def test_close_waits_for_cleanup(api: Mock, wait: AsyncMock) -> None:
     assert api.mock_calls == [
         call.enter_sd(),
         call.refresh_sd(),
-        call.wait(3),
+        call.wait(5),
         call.refresh_sd(),
-        call.wait(2),
+        call.wait(5),
         call.read_update(),
         call.off(),
         call.leave_sd(),
@@ -400,10 +313,10 @@ async def test_two_refreshes_on_every_poll(
         assert api.refresh_sd.await_count == count
     assert api.off.await_count == api.leave_sd.await_count == 5
     assert api.read_update.await_count == 5
-    assert wait.await_args_list == [call(3), call(2)] * 5
+    assert wait.await_args_list == [call(5), call(5)] * 5
     sessions = [msg for msg in caplog.messages if "[HTTP realtime session]" in msg]
     assert len(sessions) == 5
-    assert all("'wait_seconds': 5" in msg for msg in sessions)
+    assert all("'wait_seconds': 10" in msg for msg in sessions)
     markers = [msg for msg in caplog.messages if "[HTTP refresh request]" in msg]
     assert markers == [
         f"Runtime diagnostics [HTTP refresh request]: {{'number': {number}}}"
@@ -418,7 +331,7 @@ async def test_second_refresh_timeout(api: Mock, wait: AsyncMock) -> None:
     session = realtime.HttpRealtimeSession(api, off=api.off)
     assert await session.refresh(api.read_update)
     assert api.refresh_sd.await_count == 2
-    assert wait.await_args_list == [call(3), call(2)]
+    assert wait.await_args_list == [call(5), call(5)]
     api.off.assert_awaited_once()
     api.leave_sd.assert_awaited_once()
     api.read_update.assert_awaited_once()
@@ -436,7 +349,7 @@ async def test_interrupted_second_refresh(
     session = realtime.HttpRealtimeSession(api, off=api.off)
     with pytest.raises(error):
         await session.refresh(api.read_update)
-    wait.assert_awaited_once_with(3)
+    wait.assert_awaited_once_with(5)
     api.off.assert_awaited_once()
     api.leave_sd.assert_awaited_once()
     api.read_update.assert_not_awaited()
@@ -479,7 +392,7 @@ async def test_off_once_per_session(
         for _ in range(2):
             assert await session.refresh(api.read_update)
             assert api.mock_calls[-4:] == [
-                call.wait(2),
+                call.wait(5),
                 call.read_update(),
                 call.off(),
                 call.leave_sd(),
