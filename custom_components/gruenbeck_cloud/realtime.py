@@ -364,6 +364,7 @@ class RealtimeSession:
         self._ping_attempted = False
         self._done.clear()
         self._active = self.api.connected
+        left = False
         started = monotonic()
         try:
             async with asyncio.timeout(_SESSION_TIMEOUT):
