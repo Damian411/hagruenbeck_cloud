@@ -37,7 +37,7 @@ async def test_setup_entry(
     """Backfill only missing unique IDs and register all platforms and services."""
     hass = Mock(data={})
     hass.config_entries.async_forward_entry_setups = AsyncMock()
-    entry = Mock(entry_id="entry", unique_id=unique_id)
+    entry = Mock(entry_id="entry", unique_id=unique_id, options={})
     coordinator = Mock(
         data=Mock(serial_number="serial"),
         async_config_entry_first_refresh=AsyncMock(),
@@ -76,7 +76,7 @@ async def test_failed_first_refresh(
     """Release the coordinator before propagating a failed initial refresh."""
     hass = Mock(data={})
     hass.config_entries.async_forward_entry_setups = AsyncMock()
-    entry = Mock(entry_id="entry")
+    entry = Mock(entry_id="entry", options={})
     error = error_type("test failure")
     coordinator = Mock(
         async_config_entry_first_refresh=AsyncMock(side_effect=error),
