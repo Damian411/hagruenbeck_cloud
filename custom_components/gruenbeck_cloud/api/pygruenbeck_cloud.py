@@ -317,7 +317,7 @@ class PyGruenbeckCloud:
         status = str(response.get("status")) if isinstance(response, dict) else ""
         if status == "200":
             return True
-        if status == "401":
+        if status in {"400", "401"}:
             return False
         raise PyGruenbeckCloudResponseError("Unexpected login response")
 

@@ -113,13 +113,13 @@ async def test_unusable_login_result(result):
         await client._get_web_access_token()
 
 
-@pytest.mark.parametrize("response", [{"status": "401"}, {}, {"status": "503"}, {"status": "429"}])
+@pytest.mark.parametrize("response", [{"status": "400"}, {"status": "401"}, {}, {"status": "503"}, {"status": "429"}])
 async def test_login_response_classification(response):
     client = PyGruenbeckCloud("user", "password")
     settings = {"tenant": "/tenant", "policy": "policy", "csrf_token": "csrf", "transId": "id"}
     expected = (
         PyGruenbeckCloudMissingAuthTokenError
-        if response.get("status") == "401"
+        if response.get("status") in {"400", "401"}
         else PyGruenbeckCloudResponseError
     )
     with (

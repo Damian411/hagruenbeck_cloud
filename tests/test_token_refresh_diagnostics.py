@@ -117,7 +117,7 @@ async def test_token_refresh_diagnostics(
     [
         (401, {"error": "secret-rejected"}, PyGruenbeckCloudResponseStatusError),
         (200, [], PyGruenbeckCloudResponseError),
-        (200, {}, KeyError),
+        (200, {}, PyGruenbeckCloudResponseError),
     ],
 )
 async def test_refresh_response_failure(
