@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "Warning for 6-minute polling: Using the Grünbeck app at the same time may interrupt updates in both applications for about an hour. We recommend at least 15 minutes.",
+        "description": "Using the integration and the Grünbeck app at the same time may cause temporary synchronization issues.",
         "data": {
           "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
@@ -546,7 +546,7 @@
     },
     "poll_minutes": {
       "options": {
-        "6": "6 minutes (see warning)",
+        "6": "6 minutes",
         "15": "15 minutes (default)",
         "30": "30 minutes",
         "60": "60 minutes"
