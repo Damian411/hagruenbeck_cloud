@@ -3,12 +3,11 @@
 from datetime import time
 from functools import partial
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
-
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
@@ -16,20 +15,16 @@ from custom_components.gruenbeck_cloud.const import (
     SERVICE_UPDATE_DEVICE_PARAMETERS_SCHEMA,
 )
 from custom_components.gruenbeck_cloud.coordinator import GruenbeckCloudCoordinator
-from custom_components.gruenbeck_cloud.number import (
-    NUMBERS,
-    GruenbeckCloudNumberEntity,
-)
-from custom_components.gruenbeck_cloud.select import (
-    SELECTS,
-    GruenbeckCloudSelectEntity,
-)
+from custom_components.gruenbeck_cloud.number import NUMBERS, GruenbeckCloudNumberEntity
+from custom_components.gruenbeck_cloud.select import SELECTS, GruenbeckCloudSelectEntity
 from custom_components.gruenbeck_cloud.switch import (
     SWITCHES,
     GruenbeckCloudSwitchEntity,
 )
 from custom_components.gruenbeck_cloud.text import TEXTS, GruenbeckCloudTextEntity
 from custom_components.gruenbeck_cloud.time import TIMES, GruenbeckCloudTimeEntity
+from homeassistant.core import ServiceCall
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 
 @pytest_asyncio.fixture
@@ -64,7 +59,8 @@ async def write_context(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     token.reset_mock()
     coordinator = SimpleNamespace(api=api, data=device)
     coordinator.update_device_infos_parameters = partial(
-        GruenbeckCloudCoordinator.update_device_infos_parameters, coordinator
+        GruenbeckCloudCoordinator.update_device_infos_parameters,
+        cast(GruenbeckCloudCoordinator, coordinator),
     )
     return SimpleNamespace(
         coordinator=coordinator, request=request, token=token, response=response
@@ -95,7 +91,7 @@ async def test_service_write(
     )
     write_context.request.return_value = write_context.response | {alias: expected}
     await GruenbeckCloudCoordinator.service_change_settings(
-        write_context.coordinator, call
+        write_context.coordinator, cast(ServiceCall, call)
     )
     write_context.request.assert_awaited_once()
     assert write_context.request.await_args.kwargs["json_data"] == {alias: expected}
@@ -185,10 +181,12 @@ async def test_invalid_service_and_entity(write_context: SimpleNamespace) -> Non
     call = SimpleNamespace(data={"parameter": "buzzer", "value": "maybe"})
     with pytest.raises(HomeAssistantError, match="Invalid value"):
         await GruenbeckCloudCoordinator.service_change_settings(
-            write_context.coordinator, call
+            write_context.coordinator, cast(ServiceCall, call)
         )
     entity = SimpleNamespace(options=["Eco", "Comfort", "Power", "Individual"])
     with pytest.raises(ServiceValidationError):
-        await GruenbeckCloudSelectEntity.async_select_option(entity, "invalid")
+        await GruenbeckCloudSelectEntity.async_select_option(
+            cast(GruenbeckCloudSelectEntity, entity), "invalid"
+        )
     write_context.request.assert_not_awaited()
     write_context.token.assert_not_awaited()

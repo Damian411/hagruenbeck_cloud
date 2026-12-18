@@ -207,9 +207,7 @@ async def test_parameter_write_no_change(
     await client.set_device(device, init=False)
     request = AsyncMock()
     monkeypatch.setattr(client, "_http_request", request)
-    result = await client.update_device_infos_parameters(
-        {"soft_water_hardness": 7}
-    )
+    result = await client.update_device_infos_parameters({"soft_water_hardness": 7})
     assert result is device
     request.assert_not_awaited()
 
@@ -249,6 +247,7 @@ async def test_parameter_write_normalizes_reported_optional_fields(
     request.reset_mock()
     await client.update_device_infos_parameters({key: value})
     request.assert_awaited_once()
+    assert request.await_args is not None
     payload = request.await_args.kwargs["json_data"]
     assert payload == {alias: expected}
     assert type(payload[alias]) is type(expected)
@@ -332,15 +331,12 @@ async def test_parameter_write_noop_and_clear_slot(
         {"buzzer": "false", "regeneration_time_monday_1": time(6, 30)}
     )
     request.assert_not_awaited()
-    await client.update_device_infos_parameters(
-        {"regeneration_time_monday_1": "--:--"}
-    )
+    await client.update_device_infos_parameters({"regeneration_time_monday_1": "--:--"})
     request.assert_awaited_once()
+    assert request.await_args is not None
     assert request.await_args.kwargs["json_data"] == {"pregmo1": None}
     request.reset_mock()
-    await client.update_device_infos_parameters(
-        {"regeneration_time_monday_1": "--:--"}
-    )
+    await client.update_device_infos_parameters({"regeneration_time_monday_1": "--:--"})
     request.assert_not_awaited()
 
 
