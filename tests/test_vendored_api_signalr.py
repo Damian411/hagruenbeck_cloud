@@ -7,7 +7,6 @@ from aiohttp import ClientConnectionError, WSMsgType
 import pytest
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud, pygruenbeck_cloud
-from custom_components.gruenbeck_cloud.api.const import API_HOST, API_SCHEME
 from custom_components.gruenbeck_cloud.api.const import (
     API_WS_INITIAL_MESSAGE,
     API_WS_REQUEST_TIMEOUT,
