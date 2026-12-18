@@ -17,7 +17,9 @@ from custom_components.gruenbeck_cloud.api.const import (
     API_SCHEME,
     DEVICE_SERIES,
 )
-from custom_components.gruenbeck_cloud.api.exceptions import PyGruenbeckCloudResponseError
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    PyGruenbeckCloudResponseError,
+)
 from custom_components.gruenbeck_cloud.const import CONF_DEVICE_ID, DOMAIN
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -306,7 +308,7 @@ async def test_library_cached_diagnostics(caplog: pytest.LogCaptureFixture) -> N
     )
     headers = {"Authorization": "secret-header"}
     values = [False, 0, 1.5, None, {"password": "secret-password", "flow": 12}]
-    request = {"values": values, "pRegMo1": "08:00"}
+    request: dict[str, Any] = {"values": values, "pRegMo1": "08:00"}
     with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
         await api._http_request(
             url=url.with_path("/login"), headers=headers, data={"pwd": "secret-form"}
@@ -324,9 +326,10 @@ async def test_library_cached_diagnostics(caplog: pytest.LogCaptureFixture) -> N
         for index in range(26):
             payload = {"index": index, "values": values, "extra": "secret-text"}
             response.json.return_value = payload
-            assert await api._http_request(
+            result_payload = await api._http_request(
                 url=url, headers=headers, method="PATCH", json_data=request
-            ) is payload
+            )
+            assert result_payload is payload
 
     assert "secret-" not in caplog.text
     assert "secret-" not in repr(api._response_log)

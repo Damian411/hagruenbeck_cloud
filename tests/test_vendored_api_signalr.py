@@ -7,6 +7,7 @@ from aiohttp import ClientConnectionError, WSMsgType
 import pytest
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud, pygruenbeck_cloud
+from custom_components.gruenbeck_cloud.api.const import API_HOST, API_SCHEME
 from custom_components.gruenbeck_cloud.api.const import (
     API_WS_INITIAL_MESSAGE,
     API_WS_REQUEST_TIMEOUT,
@@ -151,7 +152,9 @@ async def test_connection_failure_mapping(
     client._ws_session = session
     with pytest.raises(PyGruenbeckCloudConnectionError) as exc:
         await client.connect()
-    assert exc.value.__cause__ is error
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__
+    assert "test-error" not in str(exc.value)
     assert not client.connected
     # The caller owns cleanup in this injected failure case.
     await session.close()
