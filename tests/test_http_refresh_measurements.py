@@ -17,7 +17,7 @@ from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass
-from homeassistant.const import EntityCategory, UnitOfMass, UnitOfVolume
+from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime, UnitOfVolume
 
 _RAW = {
     "hwaterusage0": 89,
@@ -255,7 +255,7 @@ def test_numeric_raw_values_are_not_reinterpreted(device: ExtendedDevice) -> Non
 
 
 def test_refresh_sensor_descriptions(device: ExtendedDevice) -> None:
-    """Assign physical units to the two interpreted daily fields only."""
+    """Assign units only to interpreted refresh fields."""
     descriptions = {desc.key: desc for desc in SENSORS}
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         _RAW
@@ -269,7 +269,10 @@ def test_refresh_sensor_descriptions(device: ExtendedDevice) -> None:
         if key == "hwaterusage0":
             assert desc.native_unit_of_measurement == UnitOfVolume.LITERS
             assert desc.device_class == SensorDeviceClass.WATER
-        elif key == "hlime0":
+        elif key == "minspect":
+            assert desc.native_unit_of_measurement == UnitOfTime.DAYS
+            assert desc.device_class == SensorDeviceClass.DURATION
+        elif key in {"hlime0", "hsaltusage0"}:
             assert desc.native_unit_of_measurement == UnitOfMass.GRAMS
             assert desc.device_class == SensorDeviceClass.WEIGHT
         else:
@@ -295,8 +298,28 @@ def test_refresh_sensor_translations(resource: str) -> None:
     assert entities["refresh_hlime0"]["name"] == (
         "Heute entfernter Kalk" if german else "Lime removed today"
     )
-    for key in _RAW.keys() - {"hwaterusage0", "hlime0"}:
+    assert entities["refresh_hsaltusage0"]["name"] == (
+        "Salzverbrauch heute (Echtzeit)"
+        if german
+        else "Salt consumption today (realtime)"
+    )
+    assert entities["refresh_minspect"]["name"] == (
+        "Tage bis zur Inspektion" if german else "Days until inspection"
+    )
+    for key in _RAW.keys() - {"hwaterusage0", "hlime0", "hsaltusage0", "minspect"}:
         assert key in entities[f"refresh_{key}"]["name"]
+
+
+def test_salt_and_inspection_refresh(device: ExtendedDevice) -> None:
+    """Keep inspection independent of maintenance and reject negative consumption."""
+    sample = device.additional_measurements.with_refresh_raw(
+        {"hsaltusage0": 231, "minspect": 34}
+    )
+    assert sample.refresh_hsaltusage0 == 231
+    assert sample.refresh_minspect == 34
+    updated = sample.with_refresh_raw({"hsaltusage0": -1, "mmaint": 34})
+    assert updated.refresh_hsaltusage0 is None
+    assert updated.refresh_minspect is None
 
 
 def test_second_refresh_precedence(device: ExtendedDevice) -> None:
