@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Grünbeck-Kommunikation",
-        "description": "Warnhinweis für 6 Minuten: Bei paralleler Nutzung der Grünbeck-App können die Messwerte in beiden Anwendungen etwa eine Stunde lang ausbleiben. Wir empfehlen mindestens 15 Minuten.",
+        "description": "Bei gleichzeitiger Nutzung der Integration und der Grünbeck-App kann es vorübergehend zu Synchronisationsproblemen kommen.",
         "data": {
           "communication_mode": "Kommunikationsmodus",
           "poll_minutes": "Abrufintervall"
@@ -540,13 +540,13 @@
   "selector": {
     "communication_mode": {
       "options": {
-        "websocket": "HTTP + WebSocket (Standard)",
-        "http_only": "HTTP + Realtime (SE Serie)"
+        "websocket": "HTTP + WebSocket",
+        "http_only": "HTTP + Realtime (SE, ME & LB Serie)"
       }
     },
     "poll_minutes": {
       "options": {
-        "6": "6 Minuten (siehe Warnhinweis)",
+        "6": "6 Minuten",
         "15": "15 Minuten (Standard)",
         "30": "30 Minuten",
         "60": "60 Minuten"

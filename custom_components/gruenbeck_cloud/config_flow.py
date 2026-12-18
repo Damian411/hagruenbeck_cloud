@@ -206,6 +206,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
 
         config_data = {**self.config_data, CONF_DEVICE_ID: device.id}
+        series = str(device.series).strip().lower().replace(":", ".")
+        if series in {"softliq.se", "softliq.me", "softliq.lb"} and not (
+            self.hass.config_entries.async_entries(DOMAIN)
+        ):
+            return self.async_create_entry(
+                title=device.id, data=config_data, options={CONF_HTTP_ONLY: True}
+            )
         return self.async_create_entry(title=device.id, data=config_data)
 
     async def get_devices(self, data: dict[str, Any]) -> list[Device]:
