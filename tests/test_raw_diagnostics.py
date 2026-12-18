@@ -84,10 +84,9 @@ def test_inspection_interval_independent_of_countdown(
     device: ExtendedDevice, value: int
 ) -> None:
     """Preserve the parameter as days regardless of the realtime countdown."""
-    device.additional_measurements = (
-        device.additional_measurements.with_parameters({"pinspect": value})
-        .with_refresh_raw({"minspect": 34})
-    )
+    device.additional_measurements = device.additional_measurements.with_parameters(
+        {"pinspect": value}
+    ).with_refresh_raw({"minspect": 34})
     sensors = {item.key: item for item in SENSORS}
     assert sensors["inspection_parameter"].value_fn(device) == value
     assert sensors["refresh_minspect"].value_fn(device) == 34
