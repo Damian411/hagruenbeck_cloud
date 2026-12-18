@@ -322,7 +322,13 @@
         "name": "Hygiene interval (raw)"
       },
       "regeneration_trigger_code": {
-        "name": "Regeneration trigger (code)"
+        "name": "Regeneration trigger (code)",
+        "state": {
+          "0": "No regeneration",
+          "1": "Manual regeneration (Boost)",
+          "6": "Automatic regeneration",
+          "9": "Boost (code 9)"
+        }
       },
       "refresh_hwaterusage0": {
         "name": "Water softened today before blending"

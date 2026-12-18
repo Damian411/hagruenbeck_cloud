@@ -422,7 +422,13 @@
         "name": "Hygieneintervall (Rohwert)"
       },
       "regeneration_trigger_code": {
-        "name": "Regenerationsauslöser (Code)"
+        "name": "Regenerationsauslöser (Code)",
+        "state": {
+          "0": "Keine Regeneration",
+          "1": "Manuelle Regeneration (Boost)",
+          "6": "Automatische Regeneration",
+          "9": "Boost (Code 9)"
+        }
       },
       "refresh_hwaterusage0": {
         "name": "Heute enthärtetes Wasser vor Verschneidung"
