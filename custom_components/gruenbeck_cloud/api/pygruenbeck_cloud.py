@@ -44,6 +44,7 @@ from .const import (
     API_WS_INITIAL_MESSAGE,
     API_WS_REQUEST_TIMEOUT,
     API_WS_SCHEME_WS,
+    DEVICE_SERIES,
     DIAGNOSTIC_REDACTED,
     DIAGNOSTIC_REGEX,
     LOGIN_CODE_CHALLENGE_CHARS,
@@ -486,8 +487,21 @@ class PyGruenbeckCloud:
             msg = f"Incorrect response from {url}"
             raise PyGruenbeckCloudResponseError(msg)
 
+        # Keep ME for compatibility with the integration's configuration flow.
+        supported_series = {
+            DEVICE_SERIES["SOFTLIQSC"].lower(),
+            DEVICE_SERIES["SOFTLIQSD"].lower(),
+            DEVICE_SERIES["SOFTLIQSE"].lower(),
+            DEVICE_SERIES["SOFTLIQLB"].lower(),
+            "softliq.me",
+        }
         for device in response:
-            if "soft" in device["series"]:
+            if not isinstance(device, dict):
+                continue
+            series = device.get("series")
+            if not isinstance(series, str):
+                continue
+            if series.strip().lower().replace(":", ".") in supported_series:
                 devices.append(Device.from_dict(device))  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
 
         return devices

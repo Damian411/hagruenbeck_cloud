@@ -2,14 +2,14 @@
 
 This private package is imported from [pygruenbeck_cloud 1.3.3](https://github.com/p0l0/pygruenbeck_cloud/tree/31254b60efe248314bb5d4f830792491eac17b21), tag `1.3.3` (annotated tag `71579042fed3713783b53b2a88c12de971779886`, commit `31254b60efe248314bb5d4f830792491eac17b21`). The original MIT copyright and permission notice is retained in `LICENSE`.
 
-The five Python modules retain their original contents except for two absolute imports in `models.py`, which are now relative to this package. The typing marker is also retained. No protocol, serialization, token, connection, retry, or device behavior is intentionally changed. The integration uses this local package exclusively (issue #57, migration step 2). The manifest declares the required model dependencies explicitly; HTTP and URL handling continue to use Home Assistant's aiohttp and yarl versions.
+Two imports in `models.py` are package-relative. In `pygruenbeck_cloud.py`, discovery accepts softliQ C, D, SE, LB and ME and skips malformed series entries (#46). The typing marker is also retained. The integration uses this local package exclusively (issue #57, migration step 2). The manifest declares the required model dependencies explicitly; HTTP and URL handling continue to use Home Assistant's aiohttp and yarl versions.
 
 The following Git blob IDs document the source and local copies:
 
 | File | Upstream | Local |
 | --- | --- | --- |
 | `__init__.py` | `47aabbe9ccd4ac22d99e2ccc1c1152d84dd2b370` | same |
-| `pygruenbeck_cloud.py` | `4ab4a98b5b574adf747689e47d8a34d715f622c7` | same |
+| `pygruenbeck_cloud.py` | `4ab4a98b5b574adf747689e47d8a34d715f622c7` | `7601542b2ed64627211289edc77764f6e74ca0b5` |
 | `const.py` | `e31f7144e0bb6e5611547c83d03bab59ea6d5bc0` | same |
 | `exceptions.py` | `d78008e26c6fe9f59a91fccf6f5697d60c351b3c` | same |
 | `models.py` | `98e28c94dfa74764540d2807891e2ba99b6d1369` | `7ef4c4b52b4b76861d08b1118e74af27b1dcbfae` |
