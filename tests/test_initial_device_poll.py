@@ -18,7 +18,9 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 
 
 @pytest.fixture(params=[True, False], ids=["http-realtime", "http-websocket"])
-def coordinator(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Mock:
+def coordinator(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Mock:
     """Use the actual device API and isolate the two realtime session managers."""
     api = cloud._GruenbeckCloudApi(username="test-user", password="test-password")
     monkeypatch.setattr(

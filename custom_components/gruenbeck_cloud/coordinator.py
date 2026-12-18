@@ -690,7 +690,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 try:
                     selected = await self.api.set_device_from_id(self._device_id)
                 except PyGruenbeckCloudError:
-                    raise UpdateFailed("Unable to initialize configured device") from None
+                    raise UpdateFailed(
+                        "Unable to initialize configured device"
+                    ) from None
                 if not selected:
                     raise UpdateFailed("Configured device not found")
                 # Selection already retrieves and decodes the device details.
