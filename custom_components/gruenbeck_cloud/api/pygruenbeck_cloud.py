@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections import deque
 from collections.abc import Callable
@@ -92,6 +93,7 @@ class PyGruenbeckCloud:
         self.logger = api_debug.API_LOGGER
         self._username = username
         self._password = password
+        self._token_renewal_lock = asyncio.Lock()
         self._reported_parameter_keys: frozenset[str] | None = None
 
         # Last responses
@@ -1121,19 +1123,28 @@ class PyGruenbeckCloud:
         )
 
     async def _get_web_access_token(self) -> str:
-        """Reuse a valid token or attempt at most one login."""
+        """Reuse a valid token or serialize a bounded renewal."""
         token = self._auth_token
         if isinstance(token, GruenbeckAuthToken) and self._usable_token(token):
             return token.access_token
 
-        if not isinstance(token, GruenbeckAuthToken) or not await self._refresh_web_token():
-            if not await self.login():
-                raise PyGruenbeckCloudMissingAuthTokenError("Cloud login rejected")
+        async with self._token_renewal_lock:
+            # Another request may have renewed the token while we waited.
+            token = self._auth_token
+            if isinstance(token, GruenbeckAuthToken) and self._usable_token(token):
+                return token.access_token
 
-        token = self._auth_token
-        if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(token):
-            raise PyGruenbeckCloudResponseError("Unusable access token")
-        return token.access_token
+            if (
+                not isinstance(token, GruenbeckAuthToken)
+                or not await self._refresh_web_token()
+            ):
+                if not await self.login():
+                    raise PyGruenbeckCloudMissingAuthTokenError("Cloud login rejected")
+
+            token = self._auth_token
+            if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(token):
+                raise PyGruenbeckCloudResponseError("Unusable access token")
+            return token.access_token
 
     async def close(self) -> None:
         """Close all connections."""

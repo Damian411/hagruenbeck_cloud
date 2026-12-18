@@ -182,6 +182,26 @@ async def test_poll_failure(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("http_only", [True, False])
+async def test_token_login_rejection_triggers_reauth(
+    http_only: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preserve reauthentication when automatic login is rejected."""
+    api = cloud._GruenbeckCloudApi("user", "password")
+    api._device = Mock()
+    login = AsyncMock(return_value=False)
+    request = AsyncMock(side_effect=AssertionError)
+    monkeypatch.setattr(api, "login", login)
+    monkeypatch.setattr(api, "_http_request", request)
+    coordinator = Mock(http_only=http_only, api=api)
+    with pytest.raises(ConfigEntryAuthFailed) as exc:
+        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    assert isinstance(exc.value.__cause__, PyGruenbeckCloudMissingAuthTokenError)
+    login.assert_awaited_once_with()
+    request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failed", ["water", "salt"])
 async def test_history_failure(failed: str) -> None:
     """A history failure must not prevent the other fetch or cause a tight retry."""
