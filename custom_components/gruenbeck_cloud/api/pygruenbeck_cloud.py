@@ -75,6 +75,7 @@ from .exceptions import (
     PyGruenbeckCloudUpdateParameterError,
 )
 from .models import DailyUsageEntry, Device, DeviceParameters, GruenbeckAuthToken
+from .parameter_writes import prepare_parameter_write
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,6 +95,7 @@ class PyGruenbeckCloud:
         """Initialize PyGruenbeckCloud Class."""
         self._username = username
         self._password = password
+        self._reported_parameter_keys: frozenset[str] | None = None
 
         # Last responses
         self._response_log: deque = deque(maxlen=25)
@@ -516,6 +518,8 @@ class PyGruenbeckCloud:
 
     async def set_device(self, device: Device, init: bool = True) -> None:
         """Async setter for device."""
+        if self._device is None or self._device.id != device.id or init:
+            self._reported_parameter_keys = None
         self._device = device
 
         if init is True:
@@ -574,6 +578,7 @@ class PyGruenbeckCloud:
             raise PyGruenbeckCloudResponseError(msg)
 
         self.device.parameters = DeviceParameters.from_dict(data)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+        self._reported_parameter_keys = frozenset(data)
 
         return self.device
 
@@ -659,39 +664,11 @@ class PyGruenbeckCloud:
             msg = "You need to select a device first"
             raise PyGruenbeckCloudError(msg)
 
-        # We need a copy to have only changed parameter
-        parameters = dataclasses.replace(self.device.parameters)
-        for key, value in data.items():
-            if hasattr(parameters, key):
-                new_value = value
-                # JSON must contain the right data type
-                if not isinstance(getattr(parameters, key), type(new_value)):
-                    data_type = type(getattr(parameters, key))
-                    if data_type == int:
-                        new_value = int(value)
-                    elif data_type == float:
-                        new_value = float(value)
-                    elif data_type == bool:
-                        new_value = bool(value)
-                    elif data_type == datetime.time:
-                        new_value = datetime.strptime(data[key], "%H:%M").time()
-                setattr(parameters, key, new_value)
-
-        # Get difference with right JSON Keys
-        parameter_json_dict = parameters.to_dict()  # type: ignore[attr-defined]
-        changed_data = dict(
-            set(parameter_json_dict.items())
-            ^ set(self.device.parameters.to_dict().items())  # type: ignore[attr-defined]  # noqa: E501
+        json_data = prepare_parameter_write(
+            self.device.parameters, data, self._reported_parameter_keys
         )
-
-        if not changed_data:
-            self.logger.warning("No changes detected in provided parameters")
+        if not json_data:
             return self.device
-
-        # Create JSON Object with changed data
-        json_data = {}
-        for key in changed_data.keys():
-            json_data[key] = parameter_json_dict[key]
 
         token = await self._get_web_access_token()
 
@@ -742,6 +719,7 @@ class PyGruenbeckCloud:
 
         # Update current device parameters
         self.device.parameters = DeviceParameters.from_dict(response)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+        self._reported_parameter_keys = frozenset(response)
 
         return self.device
 

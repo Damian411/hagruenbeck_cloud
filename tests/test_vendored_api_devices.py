@@ -1,7 +1,7 @@
 """Exercise the local device and parameter API with synthetic cloud responses."""
 import base64
 from copy import deepcopy
-from datetime import date
+from datetime import date, time
 import json
 from unittest.mock import AsyncMock
 
@@ -202,15 +202,141 @@ async def test_parameter_write_changed_values_only(
 async def test_parameter_write_no_change(
     client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Avoid an unnecessary write for unchanged or unknown parameters."""
+    """Avoid an unnecessary write for unchanged parameters."""
     device = _device()
     await client.set_device(device, init=False)
     request = AsyncMock()
     monkeypatch.setattr(client, "_http_request", request)
-    result = await client.update_device_infos_parameters(
-        {"soft_water_hardness": 7, "unknown_parameter": 1}
-    )
+    result = await client.update_device_infos_parameters({"soft_water_hardness": 7})
     assert result is device
+    request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "value", "alias", "expected"),
+    [
+        ("buzzer", "false", "pbuzzer", False),
+        ("buzzer", "0", "pbuzzer", False),
+        ("buzzer", "off", "pbuzzer", False),
+        ("buzzer", 0, "pbuzzer", False),
+        ("buzzer", " TRUE ", "pbuzzer", True),
+        ("buzzer", 1, "pbuzzer", True),
+        ("soft_water_hardness", 8.0, "psetsoft", 8),
+        ("soft_water_hardness", "8", "psetsoft", 8),
+        ("regeneration_time_monday_1", "06:30", "pregmo1", "06:30"),
+        ("regeneration_time_monday_1", time(6, 30), "pregmo1", "06:30"),
+        ("installer_name", "Test installer", "pname", "Test installer"),
+        ("soft_water_meter_pulse_rate", "0.25", "ppratesoftwater", 0.25),
+        ("buzzer_from", "07:00", "pbuzzfrom", "07:00"),
+    ],
+)
+async def test_parameter_write_normalizes_reported_optional_fields(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    value: object,
+    alias: str,
+    expected: object,
+) -> None:
+    """Use declared types even when the reported value is null."""
+    await client.set_device(_device(), init=False)
+    request = AsyncMock(side_effect=[{alias: None}, {alias: expected}])
+    monkeypatch.setattr(client, "_http_request", request)
+    await client.get_device_infos_parameters()
+    request.reset_mock()
+    await client.update_device_infos_parameters({key: value})
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    payload = request.await_args.kwargs["json_data"]
+    assert payload == {alias: expected}
+    assert type(payload[alias]) is type(expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("unknown_parameter", 1),
+        ("buzzer", "maybe"),
+        ("buzzer", 2),
+        ("buzzer", 0.0),
+        ("soft_water_hardness", True),
+        ("soft_water_hardness", 8.5),
+        ("soft_water_hardness", "8.5"),
+        ("soft_water_meter_pulse_rate", "nan"),
+        ("soft_water_meter_pulse_rate", float("inf")),
+        ("regeneration_time_monday_1", "25:00"),
+        ("regeneration_time_monday_1", time(6, 30, 1)),
+        ("mode", 99),
+        ("led_ring_brightness", 101),
+        ("maintenance_interval", 0),
+        ("installer_name", 123),
+        ("knx", True),
+    ],
+)
+async def test_parameter_write_invalid_is_atomic(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    value: object,
+) -> None:
+    """Reject the entire payload before authentication or any HTTP request."""
+    device = _device()
+    await client.set_device(device, init=False)
+    request = AsyncMock(
+        return_value={
+            "prawhard": 20,
+            "psetsoft": 7,
+            "pbuzzer": True,
+            "pregmo1": None,
+            "pmode": 2,
+            "pname": None,
+            "ppratesoftwater": 0.1,
+            "pledbright": 50,
+            "pmaintint": 30,
+        }
+    )
+    monkeypatch.setattr(client, "_http_request", request)
+    await client.get_device_infos_parameters()
+    request.reset_mock()
+    token = AsyncMock()
+    monkeypatch.setattr(client, "_get_web_access_token", token)
+    original = device.parameters
+    with pytest.raises(PyGruenbeckCloudUpdateParameterError):
+        await client.update_device_infos_parameters(
+            {"raw_water_hardness": 21, key: value}
+        )
+    request.assert_not_awaited()
+    token.assert_not_awaited()
+    assert device.parameters is original
+
+
+@pytest.mark.asyncio
+async def test_parameter_write_noop_and_clear_slot(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compare normalized values and clear an explicitly reported time slot."""
+    await client.set_device(_device(), init=False)
+    request = AsyncMock(
+        side_effect=[
+            {"pbuzzer": False, "pregmo1": "06:30"},
+            {"pbuzzer": False, "pregmo1": None},
+        ]
+    )
+    monkeypatch.setattr(client, "_http_request", request)
+    await client.get_device_infos_parameters()
+    request.reset_mock()
+    await client.update_device_infos_parameters(
+        {"buzzer": "false", "regeneration_time_monday_1": time(6, 30)}
+    )
+    request.assert_not_awaited()
+    await client.update_device_infos_parameters({"regeneration_time_monday_1": "--:--"})
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    assert request.await_args.kwargs["json_data"] == {"pregmo1": None}
+    request.reset_mock()
+    await client.update_device_infos_parameters({"regeneration_time_monday_1": "--:--"})
     request.assert_not_awaited()
 
 

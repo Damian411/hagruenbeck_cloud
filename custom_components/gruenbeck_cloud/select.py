@@ -9,6 +9,7 @@ from homeassistant import config_entries
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.const import (
@@ -244,6 +245,8 @@ class GruenbeckCloudSelectEntity(GruenbeckCloudEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Update the current selected option."""
+        if option not in self.options:
+            raise ServiceValidationError("Unsupported device parameter option")
         await self.coordinator.update_device_infos_parameters(
             self.entity_description.update_fn(self.coordinator.data, option)
         )
