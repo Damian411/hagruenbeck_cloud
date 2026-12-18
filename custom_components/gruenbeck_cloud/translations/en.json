@@ -344,7 +344,7 @@
         "name": "Lime removed today"
       },
       "refresh_hsaltusage0": {
-        "name": "Refresh hsaltusage0 (raw)"
+        "name": "Salt consumption today (realtime)"
       },
       "refresh_maverage": {
         "name": "Refresh maverage (raw)"
@@ -353,7 +353,7 @@
         "name": "Refresh mstddev (raw)"
       },
       "refresh_minspect": {
-        "name": "Refresh minspect (raw)"
+        "name": "Days until inspection"
       },
       "refresh_mcountregservice": {
         "name": "Refresh mcountregservice (raw)"

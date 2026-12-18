@@ -131,7 +131,7 @@ class ExtraMeasurements:
             self,
             refresh_hwaterusage0=_nonnegative_number(values.get("hwaterusage0")),
             refresh_hlime0=_nonnegative_number(values.get("hlime0")),
-            refresh_hsaltusage0=_raw_number(values.get("hsaltusage0")),
+            refresh_hsaltusage0=_nonnegative_number(values.get("hsaltusage0")),
             refresh_maverage=_raw_number(values.get("maverage")),
             refresh_mstddev=_raw_number(values.get("mstddev")),
             refresh_minspect=_raw_number(values.get("minspect")),

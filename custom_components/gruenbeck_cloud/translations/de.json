@@ -444,7 +444,7 @@
         "name": "Heute entfernter Kalk"
       },
       "refresh_hsaltusage0": {
-        "name": "Refresh hsaltusage0 (Rohwert)"
+        "name": "Salzverbrauch heute (Echtzeit)"
       },
       "refresh_maverage": {
         "name": "Refresh maverage (Rohwert)"
@@ -453,7 +453,7 @@
         "name": "Refresh mstddev (Rohwert)"
       },
       "refresh_minspect": {
-        "name": "Refresh minspect (Rohwert)"
+        "name": "Tage bis zur Inspektion"
       },
       "refresh_mcountregservice": {
         "name": "Refresh mcountregservice (Rohwert)"

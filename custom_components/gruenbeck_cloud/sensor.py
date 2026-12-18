@@ -266,6 +266,8 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="refresh_hsaltusage0",
         translation_key="refresh_hsaltusage0",
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        device_class=SensorDeviceClass.WEIGHT,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).refresh_hsaltusage0,
     ),
@@ -284,6 +286,8 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="refresh_minspect",
         translation_key="refresh_minspect",
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        device_class=SensorDeviceClass.DURATION,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: extra_measurements(device).refresh_minspect,
     ),

@@ -243,16 +243,18 @@ Using the integration and the Grünbeck app at the same time may cause temporary
 
 In HTTP + WebSocket, the 16 supported refresh fields come from the current poll only. Accepted WebSocket fields take priority even if the second HTTP refresh arrives later. Without a device message, the existing HTTP fallback uses `/update` first. If that read fails, available refresh fields from this poll remain usable. A second refresh replaces only fields it includes. An empty poll cannot restore older values for these 16 fields. This adds no requests and leaves the session timeout unchanged.
 
-**Daily refresh diagnostics.** The integration displays two existing sensors in physical units based on the field observations in [#55](https://github.com/Damian411/hagruenbeck_cloud/issues/55). Both use the values reported by the cloud directly. They remain separate from the history-based daily sensors and have no statistics class.
+**Refresh diagnostics.** The integration displays four existing sensors with units based on the field observations in [#55](https://github.com/Damian411/hagruenbeck_cloud/issues/55). All four use the values reported by the cloud directly. They remain separate from the history-based daily sensors and have no statistics class.
 
 | API field | Existing entity key | Interpretation |
 | --- | --- | --- |
 | `hwaterusage0` | `refresh_hwaterusage0` | Water softened today before blending, in litres (L). The outlet volume also includes blended-in raw water. |
 | `hlime0` | `refresh_hlime0` | Lime removed today, in grams (g) of calcium carbonate equivalent. |
+| `hsaltusage0` | `refresh_hsaltusage0` | Salt consumed today, in grams (g), from the realtime sample. |
+| `minspect` | `refresh_minspect` | Days until inspection. This does not substitute for the separate maintenance countdown (`mmaint`). |
 
 On a softliQ:SE21 configured for 20 °dH inlet and 7 °dH outlet hardness, the independent meter rose by about 59 L while `hwaterusage0` rose by 38. Ideal blending with a zero-hardness exchanger outlet predicts 59 × (20 − 7) / 20 = 38.35 L through the exchanger. On 16 December 2026 at 16:29 CET, the meter showed 474 L for the day and the refresh reported 327 L and 118 g. At 20 °dH, 327 × 20 × 0.017848 gives about 116.7 g of calcium carbonate equivalent. These checks support the interpretation. The exact reset time and behavior on other models still need verification. The integration does not estimate missing readings or calculate blended consumption.
 
-The six remaining refresh diagnostics (`hsaltusage0`, `maverage`, `mstddev`, `minspect`, `mcountregservice` and `mregpercent1`) retain raw values without units or statistics classes. Identifier-like metadata and the default IoT timestamp are excluded.
+The four remaining refresh diagnostics (`maverage`, `mstddev`, `mcountregservice` and `mregpercent1`) retain raw values without units or statistics classes. Identifier-like metadata and the default IoT timestamp are excluded.
 
 ## Corrected sensor units (all device series)
 
