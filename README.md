@@ -159,6 +159,14 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 | get_device_water_measurements | Returns a list with the water measurement for each day, since startup | None                                                                                                                                                                                                                        |
 | regenerate                    | Starts a manual regeneration                                          | None                                                                                                                                                                                                                        |
 
+For `change_settings`, use the Python parameter name (for example `buzzer`).
+Boolean settings accept native booleans, 0/1, or the strings
+`true/false`, `on/off`, `yes/no` and `1/0` (case-insensitive).
+Integer settings require whole numbers, decimal settings require finite
+numbers, and time settings use `HH:MM`. Use `--:--` to clear a reported
+regeneration time slot. Unknown or unreported parameters and values outside
+known limits are rejected before contacting the cloud. Reported settings may
+still be rejected by the cloud on individual devices.
 
 # Installation
 

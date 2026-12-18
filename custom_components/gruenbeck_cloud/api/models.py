@@ -96,12 +96,28 @@ class DeviceParameters:
     # Audio signal release from [hh:mm]
     buzzer_from: datetime.time | None = field(
         default=None,
-        metadata=json_config(field_name="pbuzzfrom"),
+        metadata=json_config(
+            field_name="pbuzzfrom",
+            encoder=lambda value: value.strftime("%H:%M") if value is not None else None,
+            decoder=lambda value: (
+                datetime.datetime.strptime(value, "%H:%M").time()
+                if value is not None and value != "--:--"
+                else None
+            ),
+        ),
     )
     # Audio signal release until [hh:mm]
     buzzer_to: datetime.time | None = field(
         default=None,
-        metadata=json_config(field_name="pbuzzto"),
+        metadata=json_config(
+            field_name="pbuzzto",
+            encoder=lambda value: value.strftime("%H:%M") if value is not None else None,
+            decoder=lambda value: (
+                datetime.datetime.strptime(value, "%H:%M").time()
+                if value is not None and value != "--:--"
+                else None
+            ),
+        ),
     )
 
     # Notifications

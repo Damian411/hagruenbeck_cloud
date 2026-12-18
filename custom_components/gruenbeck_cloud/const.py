@@ -50,7 +50,7 @@ SERVICE_PARAM_VALUE: Final = "value"
 SERVICE_UPDATE_DEVICE_PARAMETERS_SCHEMA = vol.Schema(
     {
         vol.Required(SERVICE_PARAM_PARAMETER): str,
-        vol.Required(SERVICE_PARAM_VALUE): vol.Any(str, int),
+        vol.Required(SERVICE_PARAM_VALUE): vol.Any(str, bool, int, float),
     }
 )
 SERVICE_GET_SALT_MEASUREMENTS: Final = "get_device_salt_measurements"
