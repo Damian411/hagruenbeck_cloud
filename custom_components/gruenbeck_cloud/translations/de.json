@@ -19,6 +19,13 @@
           "username": "Benutzername"
         }
       },
+      "select_device": {
+        "title": "Anlage auswählen",
+        "description": "Wähle die Anlage aus, die du hinzufügen möchtest.",
+        "data": {
+          "device_id": "Anlage"
+        }
+      },
       "reauth_confirm": {
         "data": {
           "password": "Passwort",
