@@ -91,7 +91,7 @@ async def test_discovery_series_variants(
 ) -> None:
     """Skip invalid entries and preserve original series values and order."""
     expected = ["softliQ.ME", "SoftliQ:SE", " softliQ.D "]
-    payload = [
+    payload: list[dict[str, object] | None] = [
         _discovery(expected[0]),
         None,
         {},
