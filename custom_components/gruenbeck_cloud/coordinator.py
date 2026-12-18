@@ -406,11 +406,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         if self.unsub:
             self.unsub()
             self.unsub = None
-        if self.http_only:
-            await self._http_realtime_session.close()
-        else:
-            await self._realtime_session.close()
-        await self.api.close()
+        try:
+            if self.http_only:
+                await self._http_realtime_session.close()
+            else:
+                await self._realtime_session.close()
+        finally:
+            await self.api.close()
 
     def _ensure_shutdown_listener(self) -> None:
         """Close the active communication mode when Home Assistant stops."""

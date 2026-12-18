@@ -1,6 +1,7 @@
 """The Grünbeck Cloud integration."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -33,31 +34,52 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator: GruenbeckCloudCoordinator = GruenbeckCloudCoordinator(
         hass, config_entry=entry
     )
+    published = False
     try:
         await coordinator.async_config_entry_first_refresh()
-    except Exception:
-        await coordinator.disconnect()
+        # Existing installs may lack unique_id (single-device path was broken before).
+        if entry.unique_id is None and coordinator.data is not None:
+            hass.config_entries.async_update_entry(
+                entry, unique_id=coordinator.data.serial_number
+            )
+
+        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        published = True
+        # Wait for sibling platforms before rolling back a failed setup.
+        results = await asyncio.gather(
+            *(
+                hass.config_entries.async_forward_entry_setups(entry, [platform])
+                for platform in PLATFORMS
+            ),
+            return_exceptions=True,
+        )
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+
+        # Reload entry when its updated
+        entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+        register_services(hass, entry)
+    except (Exception, asyncio.CancelledError):
+        entries = hass.data.get(DOMAIN, {})
+        if published and entries.get(entry.entry_id) is coordinator:
+            try:
+                if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+                    _LOGGER.warning("Some platforms could not be unloaded during setup rollback")
+            except (Exception, asyncio.CancelledError):
+                _LOGGER.warning("Platform cleanup failed during setup rollback")
+            if entries.get(entry.entry_id) is coordinator:
+                del entries[entry.entry_id]
+        try:
+            await coordinator.disconnect()
+        except (Exception, asyncio.CancelledError):
+            _LOGGER.warning("Coordinator cleanup failed during setup rollback")
         raise
 
-    # Existing installs may lack unique_id (single-device path was broken before).
-    if entry.unique_id is None and coordinator.data is not None:
-        hass.config_entries.async_update_entry(
-            entry, unique_id=coordinator.data.serial_number
-        )
-
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    # Reload entry when its updated
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     # Options saved during the initial poll or platform setup predate the listener.
     if entry.options != setup_options:
         _LOGGER.debug("Options changed during setup; scheduling config entry reload")
         hass.async_create_task(async_reload_entry(hass, entry))
-
-    # Register Services
-    register_services(hass, entry)
 
     return True
 
