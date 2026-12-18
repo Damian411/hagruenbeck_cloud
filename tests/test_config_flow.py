@@ -440,3 +440,32 @@ async def test_legacy_off_probe_option(legacy_probe: bool) -> None:
     result = await flow.async_step_init(data)
     assert result["data"][CONF_REALTIME_OFF_PROBE] is legacy_probe
     assert result["data"][CONF_HTTP_ONLY] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("series", "existing", "expected"),
+    [
+        ("softliQ.SE", False, True),
+        ("softliQ.ME", False, True),
+        ("softliQ.LB", False, True),
+        ("softliQ:SE", False, True),
+        ("softliQ.D", False, False),
+        ("softliQ.SE", True, False),
+        ("unknown", False, False),
+    ],
+)
+async def test_first_device_mode(
+    flow: flows.ConfigFlow, api: Mock, series: str, existing: bool, expected: bool
+) -> None:
+    """Choose the default from the selected device on first setup only."""
+    entries = cast(Mock, flow.hass.config_entries)
+    entries.async_entries.return_value = [Mock()] if existing else []
+    api.get_devices.return_value = [
+        Mock(id="other", serial_number="other", series="softliQ.D"),
+        Mock(id="chosen", serial_number="chosen", series=series),
+    ]
+    await flow.async_step_user(CREDENTIALS.copy())
+    result = await flow.async_step_select_device({CONF_DEVICE_ID: "1"})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert (result.get("options") or {}).get(CONF_HTTP_ONLY, False) is expected

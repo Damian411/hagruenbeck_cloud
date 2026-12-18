@@ -540,8 +540,8 @@
   "selector": {
     "communication_mode": {
       "options": {
-        "websocket": "HTTP + WebSocket (default)",
-        "http_only": "HTTP + Realtime (SE series)"
+        "websocket": "HTTP + WebSocket",
+        "http_only": "HTTP + Realtime (SE, ME & LB series)"
       }
     },
     "poll_minutes": {
