@@ -44,7 +44,9 @@ def test_poll_interval_warning(
     assert "Grünbeck" in description
 
     modes = data["selector"]["communication_mode"]["options"]
-    series = "SE, ME & LB Serie" if resource.endswith("de.json") else "SE, ME & LB series"
+    series = (
+        "SE, ME & LB Serie" if resource.endswith("de.json") else "SE, ME & LB series"
+    )
     assert modes["http_only"] == f"HTTP + Realtime ({series})"
     assert set(modes) == {"http_only", "websocket"}
     assert "HTTP-only" not in description
