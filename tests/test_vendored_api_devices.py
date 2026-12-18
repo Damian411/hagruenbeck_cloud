@@ -68,7 +68,7 @@ def _device() -> Device:
 async def test_discovery_series_filter(
     client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Describe the current discovery filter, not hardware compatibility (issue #46)."""
+    """Select only supported families from a mixed account."""
     payload = [_discovery(series) for series in DEVICE_SERIES.values()]
     request = AsyncMock(return_value=payload)
     monkeypatch.setattr(client, "_http_request", request)
@@ -83,6 +83,35 @@ async def test_discovery_series_filter(
     assert request.await_args is not None
     assert request.await_args.kwargs["url"].path == "/api/devices"
     assert request.await_args.kwargs["headers"]["Authorization"] == "Bearer test-token"
+
+
+@pytest.mark.asyncio
+async def test_discovery_series_variants(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Skip invalid entries and preserve original series values and order."""
+    expected = ["softliQ.ME", "SoftliQ:SE", " softliQ.D "]
+    payload: list[dict[str, object] | None] = [
+        _discovery(expected[0]),
+        None,
+        {},
+        {"series": None},
+        {"series": 42},
+        {"series": []},
+        _discovery(""),
+        _discovery("protectliQ"),
+        _discovery("other-soft"),
+        _discovery("softliQ.unknown"),
+        _discovery(expected[1]),
+        _discovery(expected[2]),
+    ]
+    request = AsyncMock(return_value=payload)
+    monkeypatch.setattr(client, "_http_request", request)
+
+    devices = await client.get_devices()
+
+    assert [device.series for device in devices] == expected
+    request.assert_awaited_once()
 
 
 @pytest.mark.asyncio
