@@ -23,11 +23,11 @@ from .api.const import (
     API_WS_RESPONSE_TYPE_PING,
 )
 from .api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    ApiError,
+    AuthenticationError,
+    ClientStateError,
+    ConnectionFailure,
+    RequestTimeoutError,
 )
 from .api_debug import observe_websocket
 from .auth_diagnostics import DiagnosticGruenbeckCloud
@@ -57,7 +57,7 @@ class HttpRealtimeSession:
         """Request realtime data, then read /update exactly once when possible."""
         async with self._lock:
             if self._closed:
-                raise PyGruenbeckCloudError("HTTP realtime session is closed")
+                raise ClientStateError("HTTP realtime session is closed")
             device = self.api.device
             if isinstance(device, ExtendedDevice):
                 device.http_refresh_sample = {}
@@ -86,14 +86,11 @@ class HttpRealtimeSession:
                 await sleep(_HTTP_REALTIME_FIRST_WAIT_SECONDS)
                 stage = "refresh 2"
                 await self._request_refresh(2)
-            except PyGruenbeckCloudMissingAuthTokenError:
+            except AuthenticationError:
                 raise
             except (
                 ClientError,
-                PyGruenbeckCloudConnectionError,
-                PyGruenbeckCloudError,
-                PyGruenbeckCloudResponseError,
-                PyGruenbeckCloudResponseStatusError,
+                ApiError,
                 TimeoutError,
                 ValidationError,
                 ValueError,
@@ -227,7 +224,7 @@ class RealtimeSession:
             self._hass, self._listen(ready), "gruenbeck-cloud-realtime"
         )
         if not await ready or self._task.done() or not self.api.connected:
-            raise PyGruenbeckCloudConnectionError("SignalR handshake failed")
+            raise ConnectionFailure("SignalR handshake failed")
         self._connected_at = monotonic()
         _LOGGER.debug(
             "SignalR handshake confirmed before enter after %.3fs",
@@ -374,7 +371,11 @@ class RealtimeSession:
                 else:
                     await self.api.connect_with_listener(self._prepare_socket)
                 await self._wait_for_sample(started)
-        except TimeoutError:
+        except AuthenticationError:
+            # Even a partial sample cannot make a rejected session reusable.
+            self._received = False
+            raise
+        except (TimeoutError, RequestTimeoutError):
             _LOGGER.debug("Realtime sample timed out")
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOGGER.debug("Realtime session failed: %s", type(err).__name__)

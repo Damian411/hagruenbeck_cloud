@@ -9,9 +9,10 @@ import pytest
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    RequestTimeoutError,
+    ResponseError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import GruenbeckAuthToken
 from custom_components.gruenbeck_cloud.auth_diagnostics import DiagnosticGruenbeckCloud
@@ -35,10 +36,10 @@ async def test_login_once(expired: bool, accepted: bool) -> None:
     if expired:
         client._auth_token = token(-1)
 
-    async def login() -> bool:
-        if accepted:
-            client._auth_token = token()
-        return accepted
+    async def login() -> None:
+        if not accepted:
+            raise AuthenticationError("Cloud login rejected")
+        client._auth_token = token()
 
     with (
         patch.object(client, "login", AsyncMock(side_effect=login)) as attempt,
@@ -49,7 +50,7 @@ async def test_login_once(expired: bool, accepted: bool) -> None:
         if accepted:
             assert await client._get_web_access_token() == "cached"
         else:
-            with pytest.raises(PyGruenbeckCloudMissingAuthTokenError):
+            with pytest.raises(AuthenticationError):
                 await client._get_web_access_token()
         attempt.assert_awaited_once_with()
         assert request.await_count == int(expired)
@@ -78,7 +79,8 @@ async def test_refresh_then_reuse() -> None:
 
 
 @pytest.mark.parametrize(
-    "error", [TimeoutError, asyncio.CancelledError, PyGruenbeckCloudResponseStatusError]
+    "error",
+    [TimeoutError, RequestTimeoutError, asyncio.CancelledError, ResponseStatusError],
 )
 async def test_refresh_failure_propagates(error: type[BaseException]) -> None:
     """Propagate refresh failures without attempting login."""
@@ -103,7 +105,7 @@ async def test_incomplete_refresh_preserves_token(response: dict[str, str]) -> N
     with (
         patch.object(client, "_http_request", return_value=response),
         patch.object(client, "login") as login,
-        pytest.raises(PyGruenbeckCloudResponseError),
+        pytest.raises(ResponseError),
     ):
         await client._get_web_access_token()
     login.assert_not_awaited()
@@ -115,23 +117,29 @@ async def test_unusable_login_result(result: GruenbeckAuthToken | None) -> None:
     """Reject missing or expired credentials returned by login."""
     client = PyGruenbeckCloud("user", "password")
 
-    async def login() -> bool:
+    async def login() -> None:
         client._auth_token = result
-        return True
 
     with (
         patch.object(client, "login", side_effect=login),
         patch.object(client, "_http_request", side_effect=AssertionError),
-        pytest.raises(PyGruenbeckCloudResponseError),
+        pytest.raises(ResponseError),
     ):
         await client._get_web_access_token()
 
 
 @pytest.mark.parametrize(
     "response",
-    [{"status": "400"}, {"status": "401"}, {}, {"status": "503"}, {"status": "429"}],
+    [
+        {"status": "400"},
+        {"status": "401"},
+        {},
+        {"status": "503"},
+        {"status": "429"},
+        "invalid-json",
+    ],
 )
-async def test_login_response_classification(response: dict[str, str]) -> None:
+async def test_login_response_classification(response: dict[str, str] | str) -> None:
     """Distinguish rejected login from unexpected cloud responses."""
     client = PyGruenbeckCloud("user", "password")
     settings = {
@@ -141,9 +149,9 @@ async def test_login_response_classification(response: dict[str, str]) -> None:
         "transId": "id",
     }
     expected = (
-        PyGruenbeckCloudMissingAuthTokenError
-        if response.get("status") in {"400", "401"}
-        else PyGruenbeckCloudResponseError
+        AuthenticationError
+        if isinstance(response, dict) and response.get("status") in {"400", "401"}
+        else ResponseError
     )
     with (
         patch.object(client, "_login_step1", return_value=settings),
@@ -210,7 +218,7 @@ async def test_concurrent_renewal(mode: str, caplog: pytest.LogCaptureFixture) -
     with (
         patch.object(client, "_http_request", side_effect=request_token) as request,
         patch.object(client, "_login_step1", side_effect=start_login) as login,
-        patch.object(client, "_login_step2", return_value=True),
+        patch.object(client, "_login_step2", return_value=None),
         patch.object(client, "_login_step3", return_value="code"),
         patch.object(client, "_login_step4", return_value=_renewed_response()),
         caplog.at_level(logging.DEBUG, logger="custom_components.gruenbeck_cloud"),
@@ -246,10 +254,10 @@ async def test_renewal_failure_releases_waiter(cancel_owner: bool) -> None:
     async def failed_request(**kwargs: object) -> dict[str, str | int]:
         started.set()
         await release.wait()
-        raise TimeoutError
+        raise RequestTimeoutError
 
     async def renew() -> None:
-        error = asyncio.CancelledError if cancel_owner else TimeoutError
+        error = asyncio.CancelledError if cancel_owner else RequestTimeoutError
         with pytest.raises(error):
             await client._get_web_access_token()
 

@@ -49,7 +49,7 @@ async def test_vendored_login() -> None:
             AsyncMock(return_value=["test-verifier", "test-challenge"]),
         ),
     ):
-        assert await client.login()
+        await client.login()
     assert request.await_count == 4
     calls = request.await_args_list
     assert calls[0].kwargs["url"].query["code_challenge"] == "test-challenge"

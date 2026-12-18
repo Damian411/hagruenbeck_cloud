@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import fields, replace
 from datetime import date, time, timedelta
 from functools import partial
 import logging
 import math
 from time import monotonic
+from traceback import walk_tb
 from typing import Any
 
 from aiohttp import ClientError
@@ -40,12 +42,14 @@ from .api.const import (
     WEB_REQUESTS,
 )
 from .api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-    PyGruenbeckCloudUpdateParameterError,
+    ApiError,
+    AuthenticationError,
+    ClientStateError,
+    ConnectionFailure,
+    ParameterWriteError,
+    ResponseError,
+    ResponseStatusError,
+    TransportError,
 )
 from .api.models import Device, DeviceError, DeviceRealtimeInfo
 from .api_debug import API_LOGGER
@@ -189,7 +193,7 @@ class _GruenbeckCloudApi(RealtimeCloud):
         """Send off with the selected device and existing control headers."""
         device = self.device
         if device is None:
-            raise PyGruenbeckCloudError("No device selected")
+            raise ClientStateError("No device selected")
         token = await self._get_web_access_token()
         headers = self._placeholder_to_values_dict(
             WEB_REQUESTS["leave_sd"]["headers"], {PARAM_NAME_ACCESS_TOKEN: token}
@@ -248,7 +252,7 @@ class _GruenbeckCloudApi(RealtimeCloud):
         """Read raw /update for diagnostics without changing poll data."""
         device = self.device
         if device is None:
-            raise PyGruenbeckCloudError("No device selected")
+            raise ClientStateError("No device selected")
         # Existing HTTP diagnostics record the sanitized response. Do not mix
         # this independent read with the automatic session's refresh sample.
         await self._get_device_infos_request(device, "update")
@@ -280,6 +284,27 @@ class _GruenbeckCloudApi(RealtimeCloud):
                 data if refresh_sample is not None else None
             )
         return realtime
+
+
+@contextmanager
+def _service_api_errors() -> Iterator[None]:
+    """Translate API failures at the Home Assistant service/entity boundary."""
+    try:
+        yield
+    except ParameterWriteError as err:
+        # Parameter validation and rejection messages are controlled by the API.
+        raise HomeAssistantError(str(err)) from None
+    except AuthenticationError:
+        raise HomeAssistantError("Authentication with Grünbeck Cloud failed") from None
+    except (
+        ApiError,
+        ClientError,
+        TimeoutError,
+        ValidationError,
+    ) as err:
+        raise HomeAssistantError(
+            f"Grünbeck Cloud request failed: {type(err).__name__}"
+        ) from None
 
 
 class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
@@ -571,7 +596,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self, call: ServiceCall
     ) -> ServiceResponse:
         """Service to get Salt measurements."""
-        device = await self.api.get_device_salt_measurements()
+        with _service_api_errors():
+            device = await self.api.get_device_salt_measurements()
         if device.salt is None:
             return {"entries": []}
 
@@ -589,7 +615,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self, call: ServiceCall
     ) -> ServiceResponse:
         """Service to get Water measurements."""
-        device = await self.api.get_device_water_measurements()
+        with _service_api_errors():
+            device = await self.api.get_device_water_measurements()
         if device.water is None:
             return {"entries": []}
 
@@ -605,7 +632,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
     async def service_regenerate(self, call: ServiceCall) -> None:
         """Service to start manual regeneration."""
-        await self.api.regenerate()
+        with _service_api_errors():
+            await self.api.regenerate()
 
     async def service_change_settings(self, call: ServiceCall) -> None:
         """Service for update device settings."""
@@ -617,10 +645,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
     async def update_device_infos_parameters(self, data: dict[str, Any]) -> None:
         """Update Device parameters."""
-        try:
+        with _service_api_errors():
             self.data = await self.api.update_device_infos_parameters(data)
-        except PyGruenbeckCloudUpdateParameterError as err:
-            raise HomeAssistantError(err) from err
 
     async def _refresh_measurement_history(self, now: float, today: date) -> None:
         """Refresh daily history on its own schedule."""
@@ -633,9 +659,14 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             try:
                 await fetch_measurements()
                 debug_snapshot("history request", partial(dict, method=method))
+            except ConnectionFailure:
+                # A lost connection aborts the poll, rather than issuing another
+                # history request on an unavailable connection.
+                raise
             except (
-                PyGruenbeckCloudError,
-                PyGruenbeckCloudResponseStatusError,
+                ClientStateError,
+                ResponseStatusError,
+                TransportError,
                 ClientError,
                 TimeoutError,
                 ValidationError,
@@ -653,13 +684,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         try:
             async with asyncio.timeout(request_timeout):
                 device.realtime = await self.api.get_http_realtime(device)
-        except PyGruenbeckCloudMissingAuthTokenError:
+        except (AuthenticationError, ConnectionFailure):
             raise
         except (
             ClientError,
-            PyGruenbeckCloudError,
-            PyGruenbeckCloudResponseError,
-            PyGruenbeckCloudResponseStatusError,
+            ApiError,
             TimeoutError,
             ValidationError,
             ValueError,
@@ -689,7 +718,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     raise UpdateFailed("No configured device ID")
                 try:
                     selected = await self.api.set_device_from_id(self._device_id)
-                except PyGruenbeckCloudError:
+                except (ClientStateError, ResponseError):
                     raise UpdateFailed(
                         "Unable to initialize configured device"
                     ) from None
@@ -754,39 +783,41 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 result, started, "HTTP + WebSocket" if received else "HTTP fallback"
             )
             return result
-        except PyGruenbeckCloudMissingAuthTokenError as err:
+        except AuthenticationError as err:
             self._debug_poll_failure(started, err)
             raise ConfigEntryAuthFailed(
                 "Authentication with Grünbeck Cloud failed"
-            ) from err
-        except UpdateFailed as err:
-            self._debug_poll_failure(started, err)
-            if not self.http_only:
-                await self._realtime_session.reset()
-            raise
-        except (
-            IndexError,
-            KeyError,
-            PyGruenbeckCloudResponseStatusError,
-            PyGruenbeckCloudConnectionError,
-            PyGruenbeckCloudError,
-        ) as err:
-            self._debug_poll_failure(started, err)
-            if self.http_only:
-                raise UpdateFailed(
-                    f"HTTP polling failed: {type(err).__name__}"
-                ) from None
-            await self._realtime_session.reset()
-            raise UpdateFailed(
-                f"Unable to get data from API: {type(err).__name__}"
             ) from None
         except Exception as err:
             self._debug_poll_failure(started, err)
-            if self.http_only:
-                raise UpdateFailed(
-                    f"HTTP polling failed: {type(err).__name__}"
-                ) from None
-            await self._realtime_session.reset()
-            raise UpdateFailed(
-                f"Unable to get data from API: {type(err).__name__}"
-            ) from None
+            if not self.http_only:
+                await self._realtime_session.reset()
+            if isinstance(err, UpdateFailed):
+                raise
+            if not isinstance(
+                err,
+                (
+                    ApiError,
+                    ClientError,
+                    TimeoutError,
+                    ValidationError,
+                    IndexError,
+                    KeyError,
+                    ValueError,
+                ),
+            ):
+                # Keep the unexpected error diagnosable without logging its
+                # potentially sensitive message, arguments or local variables.
+                frames = " -> ".join(
+                    f"{frame.f_code.co_name}:{line}"
+                    for frame, line in walk_tb(err.__traceback__)
+                )
+                self.logger.error(
+                    "Unexpected polling error: %s (%s)", type(err).__name__, frames
+                )
+            message = (
+                "HTTP polling failed"
+                if self.http_only
+                else "Unable to get data from API"
+            )
+            raise UpdateFailed(f"{message}: {type(err).__name__}") from None

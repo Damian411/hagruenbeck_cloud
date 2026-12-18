@@ -13,7 +13,7 @@ from .const import (
     PARAMETER_REGENERATION_MODES,
     PARAMETER_WATER_UNITS,
 )
-from .exceptions import PyGruenbeckCloudUpdateParameterError
+from .exceptions import ParameterWriteError
 from .models import DeviceParameters
 
 _ALIASES = {
@@ -93,7 +93,7 @@ def prepare_parameter_write(
     changed: dict[str, Any] = {}
     for key, value in data.items():
         if key not in _ALIASES:
-            raise PyGruenbeckCloudUpdateParameterError("Unknown device parameter")
+            raise ParameterWriteError("Unknown device parameter")
         alias = _ALIASES[key]
         current = getattr(parameters, key)
         # Without a raw response (e.g. a manually supplied Device), only
@@ -101,26 +101,20 @@ def prepare_parameter_write(
         if (reported_keys is None and current is None) or (
             reported_keys is not None and alias not in reported_keys
         ):
-            raise PyGruenbeckCloudUpdateParameterError(
-                f"Parameter {key} is not reported by this device"
-            )
+            raise ParameterWriteError(f"Parameter {key} is not reported by this device")
         try:
             normalized = _normalize(key, value)
         except (ValueError, TypeError, OverflowError):
-            raise PyGruenbeckCloudUpdateParameterError(
-                f"Invalid value for parameter {key}"
-            ) from None
+            raise ParameterWriteError(f"Invalid value for parameter {key}") from None
         options = _OPTIONS.get(key)
         if key.startswith("mode_individual_"):
             options = PARAMETER_OPERATION_MODES
         if options is not None and normalized not in options:
-            raise PyGruenbeckCloudUpdateParameterError(
-                f"Unsupported option for parameter {key}"
-            )
+            raise ParameterWriteError(f"Unsupported option for parameter {key}")
         if key in _RANGES:
             minimum, maximum = _RANGES[key]
             if not minimum <= normalized <= maximum:
-                raise PyGruenbeckCloudUpdateParameterError(
+                raise ParameterWriteError(
                     f"Parameter {key} must be between {minimum} and {maximum}"
                 )
 

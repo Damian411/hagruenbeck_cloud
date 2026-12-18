@@ -1,31 +1,37 @@
-"""Module for pygruenbeck_cloud Exceptions."""
-
-from __future__ import annotations
+"""Expected failures of the internal Grünbeck Cloud API."""
 
 
-class PyGruenbeckCloudError(Exception):
-    """Generic PyGruenbeck exception."""
+class ApiError(Exception):
+    """Base for expected API failures."""
 
 
-class PyGruenbeckCloudResponseError(Exception):
-    """PyGruenbeck API Response Error exception."""
+class AuthenticationError(ApiError):
+    """Missing authentication or confirmed rejection of credentials."""
 
 
-class PyGruenbeckCloudResponseStatusError(Exception):
-    """PyGruenbeck API Response status Error exception."""
+class ClientStateError(ApiError):
+    """A required device or session is unavailable."""
 
 
-class PyGruenbeckCloudUpdateParameterError(Exception):
-    """PyGruenbeck API Response Error on Parameter Update exception."""
+class TransportError(ApiError):
+    """An HTTP or WebSocket transport failed."""
 
 
-class PyGruenbeckCloudConnectionError(Exception):
-    """PyGruenbeck API Connection Error exception."""
+class ConnectionFailure(TransportError):
+    """The cloud connection could not be established or was lost."""
 
 
-class PyGruenbeckCloudConnectionClosedError(Exception):
-    """PyGruenbeck API Connection Closed exception."""
+class RequestTimeoutError(TransportError):
+    """A cloud request exceeded its deadline."""
 
 
-class PyGruenbeckCloudMissingAuthTokenError(Exception):
-    """PyGruenbeck Missing Auth Token exception."""
+class ResponseError(ApiError):
+    """Malformed or unexpected cloud response."""
+
+
+class ResponseStatusError(ResponseError):
+    """Unexpected HTTP status code."""
+
+
+class ParameterWriteError(ApiError):
+    """Invalid or rejected parameter update."""

@@ -20,7 +20,7 @@ from .const import (
     PARAMETER_REGENERATION_MODES,
     PARAMETER_WATER_UNITS,
 )
-from .exceptions import PyGruenbeckCloudError
+from .exceptions import ResponseError
 
 
 @dataclass
@@ -1290,16 +1290,12 @@ class Device:
 
             message_arguments = data.get("arguments")
             if not message_arguments:
-                self.logger.error("No arguments found in response: %s", data)
+                self.logger.error("No arguments found in realtime response")
                 return self
 
             for message in message_arguments:
                 if message.get("id") != self.serial_number:
-                    msg = (
-                        f"Expected id value {self.serial_number}"
-                        f" but got {message.get('id')}"
-                    )
-                    raise PyGruenbeckCloudError(msg)
+                    raise ResponseError("Realtime response has a different device ID")
 
                 self.realtime = DeviceRealtimeInfo.from_dict(  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
                     self.realtime.to_dict() | message  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member

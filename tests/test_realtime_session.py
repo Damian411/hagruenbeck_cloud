@@ -13,7 +13,8 @@ from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
 )
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import DeviceRealtimeInfo
 
@@ -217,13 +218,11 @@ async def test_failed_enter_and_leave(session: realtime.RealtimeSession) -> None
     async def fail_enter(prepare: Mock) -> None:
         await api.connect()
         await prepare()
-        raise PyGruenbeckCloudResponseStatusError("500")
+        raise ResponseStatusError("500")
 
     api.connect.side_effect = lambda: _connect_with_frames(session, [])
     api.connect_with_listener.side_effect = fail_enter
-    cast(Mock, session.api).leave_sd.side_effect = PyGruenbeckCloudResponseStatusError(
-        "500"
-    )
+    cast(Mock, session.api).leave_sd.side_effect = ResponseStatusError("500")
     try:
         assert await session.refresh() is False
         cast(Mock, session.api).connect.assert_awaited_once()
@@ -538,3 +537,18 @@ async def test_cancel_during_handshake(session: realtime.RealtimeSession) -> Non
     api.leave_sd.assert_not_awaited()
     owned.close.assert_awaited_once()
     assert session._task is None
+
+
+@pytest.mark.asyncio
+async def test_realtime_auth_failure_propagates(
+    session: realtime.RealtimeSession,
+) -> None:
+    """Do not hide permanent rejection behind HTTP fallback."""
+    api = cast(Mock, session.api)
+    api.connect_with_listener.side_effect = AuthenticationError()
+    with pytest.raises(AuthenticationError):
+        await session.refresh()
+    api.connect_with_listener.assert_awaited_once()
+    api.leave_sd.assert_not_awaited()
+    assert session._task is None
+    assert api._ws_client is None

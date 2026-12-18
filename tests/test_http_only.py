@@ -7,6 +7,10 @@ import pytest
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    ConnectionFailure,
+    RequestTimeoutError,
+)
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
@@ -252,12 +256,16 @@ async def test_poll_paths(
 
 
 @pytest.mark.asyncio
-async def test_http_failure_clears_previous_sample() -> None:
+@pytest.mark.parametrize(
+    "failure",
+    [TimeoutError, RequestTimeoutError],
+)
+async def test_http_failure_clears_previous_sample(failure: type[Exception]) -> None:
     """Keep other HTTP data usable when the update request fails."""
     device = Mock()
     device.realtime = cloud._realtime_from_update({"mresidcap1": 77})
     coordinator = Mock()
-    coordinator.api.get_http_realtime = AsyncMock(side_effect=TimeoutError)
+    coordinator.api.get_http_realtime = AsyncMock(side_effect=failure)
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(coordinator, device)
     assert device.realtime.remaining_capacity_percentage is None
     coordinator._realtime_session.reset.assert_not_called()
@@ -335,3 +343,16 @@ async def test_history_schedule_and_no_websocket(
     api.connect.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     api.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_http_connection_failure_aborts_poll() -> None:
+    """Preserve the existing hard connection failure rather than soft fallback."""
+    device = Mock()
+    coordinator = Mock()
+    coordinator.api.get_http_realtime = AsyncMock(side_effect=ConnectionFailure)
+    with pytest.raises(ConnectionFailure):
+        await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
+            coordinator, device
+        )
+    coordinator.api.get_http_realtime.assert_awaited_once_with(device)

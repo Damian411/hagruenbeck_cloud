@@ -22,10 +22,12 @@ import aiohttp
 from aiohttp import (
     ClientConnectionError,
     ClientConnectorError,
+    ClientError,
     ClientSession,
     ClientTimeout,
     ClientWebSocketResponse,
     ContentTypeError,
+    InvalidURL,
     ServerDisconnectedError,
     WSMsgType,
     WSServerHandshakeError,
@@ -66,13 +68,14 @@ from .const import (
     WEB_REQUESTS,
 )
 from .exceptions import (
-    PyGruenbeckCloudConnectionClosedError,
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-    PyGruenbeckCloudUpdateParameterError,
+    AuthenticationError,
+    ClientStateError,
+    ConnectionFailure,
+    ParameterWriteError,
+    RequestTimeoutError,
+    ResponseError,
+    ResponseStatusError,
+    TransportError,
 )
 from .models import DailyUsageEntry, Device, DeviceParameters, GruenbeckAuthToken
 from .parameter_writes import prepare_parameter_write
@@ -146,30 +149,29 @@ class PyGruenbeckCloud:
                 record["response"] = base64.b64encode(record["response"].encode())
         return result
 
-    async def login(self) -> bool:
+    async def login(self) -> None:
         """Login to Grünbeck Cloud."""
         code_verifier, code_challenge = await self._get_code_challenge()
 
         auth_data = await self._login_step1(code_challenge)
 
-        if not await self._login_step2(auth_data):
-            self.logger.error("Unable to login")
-            return False
+        await self._login_step2(auth_data)
 
         code = await self._login_step3(auth_data)
 
         response = await self._login_step4(auth_data, code, code_verifier)
 
-        self._auth_token = GruenbeckAuthToken(
-            access_token=response["access_token"],
-            refresh_token=response["refresh_token"],
-            not_before=datetime.fromtimestamp(response["not_before"]),
-            expires_on=datetime.fromtimestamp(response["expires_on"]),
-            expires_in=response["expires_in"],
-            tenant=auth_data["tenant"],
-        )
-
-        return True
+        try:
+            self._auth_token = GruenbeckAuthToken(
+                access_token=response["access_token"],
+                refresh_token=response["refresh_token"],
+                not_before=datetime.fromtimestamp(response["not_before"]),
+                expires_on=datetime.fromtimestamp(response["expires_on"]),
+                expires_in=response["expires_in"],
+                tenant=auth_data["tenant"],
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            raise ResponseError("Invalid login token response") from None
 
     async def _login_step1(self, code_challenge: str) -> dict[str, str]:
         scheme = WEB_REQUESTS["login_step_1"]["scheme"]
@@ -201,14 +203,12 @@ class PyGruenbeckCloud:
             use_cookies=use_cookies,
         )
         if not isinstance(response, str):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
         # Extract SETTINGS Json from HTML
         match = LOGIN_STEP1_SETTINGS_REGEX.findall(response)
         if len(match) != 1:
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
         # Fix JSON String
         json_response = re.sub(
@@ -218,18 +218,20 @@ class PyGruenbeckCloud:
         )
         try:
             settings = json.loads(json_response)
-        except json.decoder.JSONDecodeError as ex:
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg) from ex
+        except json.decoder.JSONDecodeError:
+            raise ResponseError("Incorrect cloud response") from None
 
-        return {
-            "csrf_token": settings["csrf"],
-            "transId": settings["transId"],
-            "policy": settings["hosts"]["policy"],
-            "tenant": settings["hosts"]["tenant"],
-        }
+        try:
+            return {
+                "csrf_token": settings["csrf"],
+                "transId": settings["transId"],
+                "policy": settings["hosts"]["policy"],
+                "tenant": settings["hosts"]["tenant"],
+            }
+        except (KeyError, TypeError):
+            raise ResponseError("Invalid login settings") from None
 
-    async def _login_step2(self, auth_data: dict[str, str]) -> bool:
+    async def _login_step2(self, auth_data: dict[str, str]) -> None:
         scheme = WEB_REQUESTS["login_step_2"]["scheme"]
         host = WEB_REQUESTS["login_step_2"]["host"]
         port = WEB_REQUESTS["login_step_2"]["port"]
@@ -273,13 +275,17 @@ class PyGruenbeckCloud:
         )
 
         if isinstance(response, str):
-            response = json.loads(response)
+            try:
+                response = json.loads(response)
+            except (ValueError, RecursionError):
+                raise ResponseError("Invalid login response") from None
         status = str(response.get("status")) if isinstance(response, dict) else ""
         if status == "200":
-            return True
+            return
         if status in {"400", "401"}:
-            return False
-        raise PyGruenbeckCloudResponseError("Unexpected login response")
+            self.logger.error("Unable to login")
+            raise AuthenticationError("Cloud login rejected")
+        raise ResponseError("Unexpected login response")
 
     async def _login_step3(self, auth_data: dict[str, str]) -> str:
         scheme = WEB_REQUESTS["login_step_3"]["scheme"]
@@ -317,11 +323,13 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, str):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
-        start = response.index("code%3d") + 7
-        end = response.index(">here") - 1
+        try:
+            start = response.index("code%3d") + 7
+            end = response.index(">here") - 1
+        except ValueError:
+            raise ResponseError("Missing authorization code in login response") from None
         return response[start:end]
 
     async def _login_step4(
@@ -354,16 +362,14 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
         return response
 
     async def _refresh_web_token(self) -> bool:
         """Refresh Web Access Token."""
         if not isinstance(self._auth_token, GruenbeckAuthToken):
-            msg = "Cannot refresh, missing Auth Token."
-            raise PyGruenbeckCloudMissingAuthTokenError(msg)
+            raise AuthenticationError("Cannot refresh, missing Auth Token.")
 
         scheme = WEB_REQUESTS["web_token_refresh"]["scheme"]
         host = WEB_REQUESTS["web_token_refresh"]["host"]
@@ -394,7 +400,7 @@ class PyGruenbeckCloud:
             expected_status_codes=[aiohttp.http.HTTPStatus.OK, aiohttp.http.HTTPStatus.BAD_REQUEST],
         )
         if not isinstance(response, dict):
-            raise PyGruenbeckCloudResponseError("Invalid token refresh response")
+            raise ResponseError("Invalid token refresh response")
         if response.get("error") == "invalid_grant":
             return False
 
@@ -409,9 +415,9 @@ class PyGruenbeckCloud:
                 expires_in=response["expires_in"],
             )
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
-            raise PyGruenbeckCloudResponseError("Invalid token refresh response") from None
+            raise ResponseError("Invalid token refresh response") from None
         if not self._usable_token(renewed):
-            raise PyGruenbeckCloudResponseError("Unusable refreshed token")
+            raise ResponseError("Unusable refreshed token")
         self._auth_token = renewed
         return True
 
@@ -447,8 +453,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, list):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
         # Keep ME for compatibility with the integration's configuration flow.
         supported_series = {
@@ -483,11 +488,7 @@ class PyGruenbeckCloud:
         if init is True:
             # Set logger for Device
             self._device.logger = self.logger
-            try:
-                await self.get_device_infos()
-            except PyGruenbeckCloudResponseError as ex:
-                msg = "Unable to get device infos"
-                raise PyGruenbeckCloudError(msg) from ex
+            await self.get_device_infos()
 
     async def set_device_from_id(self, device_id: str) -> bool:
         """Set device from given device ID."""
@@ -503,19 +504,16 @@ class PyGruenbeckCloud:
     async def get_device_infos(self) -> Device:
         """Retrieve information for device."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         data = await self._get_device_infos_request(
             self.device, API_GET_MG_INFOS_ENDPOINT
         )
         if not isinstance(data, dict):
-            msg = "Incorrect response for get_device_infos"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect response for get_device_infos")
 
         if data.get("id") != self.device.id:
-            msg = "Cloud returned a different device ID"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Cloud returned a different device ID")
 
         # Update current device object
         await self.set_device(self.device.update_from_dict(data), init=False)
@@ -525,15 +523,13 @@ class PyGruenbeckCloud:
     async def get_device_infos_parameters(self) -> Device:
         """Retrieve parameters for device."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         data = await self._get_device_infos_request(
             self.device, API_GET_MG_INFOS_ENDPOINT_PARAMETERS
         )
         if not isinstance(data, dict):
-            msg = "Incorrect response for get_device_infos_parameters"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect response for get_device_infos_parameters")
 
         self.device.parameters = DeviceParameters.from_dict(data)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
         self._reported_parameter_keys = frozenset(data)
@@ -543,15 +539,13 @@ class PyGruenbeckCloud:
     async def get_device_salt_measurements(self) -> Device:
         """Retrieve salt measurements for device."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         data = await self._get_device_infos_request(
             self.device, API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS
         )
         if not isinstance(data, list):
-            msg = "Incorrect response for get_device_salt_measurements"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect response for get_device_salt_measurements")
 
         self.device.salt = DailyUsageEntry.schema().load(data, many=True)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
 
@@ -560,15 +554,13 @@ class PyGruenbeckCloud:
     async def get_device_water_measurements(self) -> Device:
         """Retrieve water measurements for device."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         data = await self._get_device_infos_request(
             self.device, API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
         )
         if not isinstance(data, list):
-            msg = "Incorrect response for get_device_water_measurements"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect response for get_device_water_measurements")
 
         self.device.water = DailyUsageEntry.schema().load(data, many=True)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
 
@@ -619,8 +611,7 @@ class PyGruenbeckCloud:
     ) -> Device:
         """Update device parameters."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         json_data = prepare_parameter_write(
             self.device.parameters, data, self._reported_parameter_keys
@@ -663,14 +654,13 @@ class PyGruenbeckCloud:
             ],
         )
         if not isinstance(response, dict):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
         if "error" in response:
             error = "Cloud rejected parameter update"
             self.logger.error(error)
 
-            raise PyGruenbeckCloudUpdateParameterError(error)
+            raise ParameterWriteError(error)
 
         # Update current device parameters
         self.device.parameters = DeviceParameters.from_dict(response)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
@@ -683,8 +673,7 @@ class PyGruenbeckCloud:
     ) -> Device:
         """Start regeneration."""
         if self.device is None:
-            msg = "You need to select a device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         token = await self._get_web_access_token()
 
@@ -729,8 +718,7 @@ class PyGruenbeckCloud:
     ) -> None:
         """Send enter SD for WS."""
         if self.device is None:
-            msg = "You need to select an device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         device = self.device
 
@@ -772,8 +760,7 @@ class PyGruenbeckCloud:
     async def refresh_sd(self) -> None:
         """Send refresh SD for WS."""
         if self.device is None:
-            msg = "You need to select an device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         device = self.device
 
@@ -819,8 +806,7 @@ class PyGruenbeckCloud:
     async def leave_sd(self) -> None:
         """Send leave SD for WS."""
         if self.device is None:
-            msg = "You need to select an device first"
-            raise PyGruenbeckCloudError(msg)
+            raise ClientStateError("You need to select a device first")
 
         device = self.device
 
@@ -895,8 +881,7 @@ class PyGruenbeckCloud:
                 except ContentTypeError:
                     response = await resp.text()
                 except (ValueError, RecursionError):
-                    msg = "Invalid cloud JSON response"
-                    raise PyGruenbeckCloudResponseError(msg) from None
+                    raise ResponseError("Invalid cloud JSON response") from None
 
                 self.logger.debug(
                     "Response from URL %s with status %d was %s",
@@ -916,8 +901,7 @@ class PyGruenbeckCloud:
                     and not isinstance(response, dict)
                     and not isinstance(response, list)
                 ):
-                    msg = "Unexpected cloud response type"
-                    raise PyGruenbeckCloudResponseError(msg)
+                    raise ResponseError("Unexpected cloud response type")
 
                 if resp.status not in expected_status_codes:
                     error = (
@@ -926,14 +910,21 @@ class PyGruenbeckCloud:
                     )
                     self.logger.error(error)
 
-                    raise PyGruenbeckCloudResponseStatusError(error)
+                    raise ResponseStatusError(error)
 
                 if use_cookies:
                     self.session.cookie_jar.update_cookies(resp.cookies)
 
                 return response
+        except TimeoutError:
+            raise RequestTimeoutError("Cloud request timed out") from None
         except (ClientConnectorError, ServerDisconnectedError):
-            raise PyGruenbeckCloudConnectionError("Cloud connection failed") from None
+            raise ConnectionFailure("Cloud connection failed") from None
+        except InvalidURL:
+            # Preserve the programming error type without exposing the URL.
+            raise InvalidURL("Invalid cloud request URL") from None
+        except ClientError:
+            raise TransportError("Cloud request failed") from None
 
     @property
     def connected(self) -> bool:
@@ -974,26 +965,30 @@ class PyGruenbeckCloud:
             await self._ws_client.send_str(API_WS_INITIAL_MESSAGE)
             await self.enter_sd()
             await self.refresh_sd()
+        except TimeoutError:
+            raise RequestTimeoutError("WebSocket connection timed out") from None
         except (
             WSServerHandshakeError,
             ClientConnectionError,
             socket.gaierror,
         ):
-            msg = "WebSocket connection failed"
-            raise PyGruenbeckCloudConnectionError(msg) from None
+            raise ConnectionFailure("WebSocket connection failed") from None
+        except InvalidURL:
+            raise InvalidURL("Invalid WebSocket request URL") from None
+        except ClientError:
+            raise TransportError("WebSocket request failed") from None
 
     async def listen(self, callback: Callable[[Device], None]) -> None:
         """Listen for WebSocket messages."""
         if not self._ws_client or not self.connected:
-            msg = "We are not connected to WebSocket"
-            raise PyGruenbeckCloudConnectionError(msg)
+            raise ConnectionFailure("We are not connected to WebSocket")
 
         while not self._ws_client.closed:
             ws_msg = await self._ws_client.receive()
             self.logger.debug("WebSocket Message received: %s", ws_msg.data)
 
             if ws_msg.type == WSMsgType.ERROR:
-                raise PyGruenbeckCloudConnectionError("WebSocket connection failed")
+                raise ConnectionFailure("WebSocket connection failed")
 
             if ws_msg.type == WSMsgType.TEXT:
                 try:
@@ -1019,12 +1014,10 @@ class PyGruenbeckCloud:
                     )
 
             if ws_msg.type == WSMsgType.BINARY:
-                msg = "WebSocket response is binary type"
-                raise PyGruenbeckCloudResponseError(msg)
+                raise ResponseError("WebSocket response is binary type")
 
             if ws_msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING):
-                msg = "WebSocket connection has been closed"
-                raise PyGruenbeckCloudConnectionClosedError(msg)
+                raise ConnectionFailure("WebSocket connection has been closed")
 
     async def disconnect(self) -> None:
         """Close open connections."""
@@ -1074,10 +1067,12 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
-        return [response["url"], response["accessToken"]]
+        try:
+            return [response["url"], response["accessToken"]]
+        except KeyError:
+            raise ResponseError("Incomplete WebSocket negotiation response") from None
 
     async def _get_ws_connection_id(self, ws_access_token: str) -> str:
         """Get WebSocket Connection ID."""
@@ -1106,10 +1101,12 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = "Incorrect cloud response"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise ResponseError("Incorrect cloud response")
 
-        return response["connectionId"]  # type: ignore[no-any-return]
+        try:
+            return response["connectionId"]  # type: ignore[no-any-return]
+        except KeyError:
+            raise ResponseError("Incomplete WebSocket connection response") from None
 
     @staticmethod
     def _usable_token(token: GruenbeckAuthToken) -> bool:
@@ -1138,12 +1135,11 @@ class PyGruenbeckCloud:
                 not isinstance(token, GruenbeckAuthToken)
                 or not await self._refresh_web_token()
             ):
-                if not await self.login():
-                    raise PyGruenbeckCloudMissingAuthTokenError("Cloud login rejected")
+                await self.login()
 
             token = self._auth_token
             if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(token):
-                raise PyGruenbeckCloudResponseError("Unusable access token")
+                raise ResponseError("Unusable access token")
             return token.access_token
 
     async def close(self) -> None:

@@ -17,13 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 
-from .api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-)
+from .api.exceptions import ApiError
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
@@ -148,11 +142,7 @@ class GruenbeckCloudRealtimeButton(GruenbeckCloudEntity, ButtonEntity):
                 await self._send_command()
         except (
             ClientError,
-            PyGruenbeckCloudConnectionError,
-            PyGruenbeckCloudError,
-            PyGruenbeckCloudMissingAuthTokenError,
-            PyGruenbeckCloudResponseError,
-            PyGruenbeckCloudResponseStatusError,
+            ApiError,
             TimeoutError,
             ValidationError,
             ValueError,
