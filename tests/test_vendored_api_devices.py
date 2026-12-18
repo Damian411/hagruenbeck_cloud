@@ -6,11 +6,13 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
+from yarl import URL
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
+    API_HOST,
+    API_SCHEME,
     DEVICE_SERIES,
-    DIAGNOSTIC_REDACTED,
     PARAM_NAME_PASSWORD,
     PARAM_NAME_USERNAME,
 )
@@ -20,6 +22,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     PyGruenbeckCloudUpdateParameterError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
+from custom_components.gruenbeck_cloud.api_debug import diagnostic_record
 
 
 @pytest.fixture
@@ -442,27 +445,26 @@ async def test_diagnostics_redact_serial_and_authentication(
 ) -> None:
     """Protect recognized credentials and device identifiers without mutating cache."""
     await client.set_device(_device(), init=False)
-    client._response_log.append(
-        {
-            "url": "https://example.invalid/test-serial",
-            "req_headers": {"Authorization": "Bearer test-token"},
-            "req_data": {
-                PARAM_NAME_USERNAME: "test-user",
-                PARAM_NAME_PASSWORD: "test-password",
-            },
-            "response": json.dumps({"serialNumber": "test-serial", "value": 0}),
-        }
+    record = diagnostic_record(
+        URL.build(scheme=API_SCHEME, host=API_HOST, path="/api/devices/test-serial/"),
+        "PATCH",
+        200,
+        {PARAM_NAME_USERNAME: "test-user", PARAM_NAME_PASSWORD: "test-password"},
+        {"serialNumber": "test-serial", "value": 0},
     )
+    assert record is not None
+    client._response_log.append(record)
     before = deepcopy(client._response_log)
     exported = (await client.get_diagnostics())[0]
-    assert exported["req_headers"]["Authorization"] == f"Bearer {DIAGNOSTIC_REDACTED}"
-    assert exported["req_data"] == {
-        PARAM_NAME_USERNAME: DIAGNOSTIC_REDACTED,
-        PARAM_NAME_PASSWORD: DIAGNOSTIC_REDACTED,
+    assert "req_headers" not in exported
+    assert "req_data" not in exported
+    assert exported["req_json_data"] == {
+        PARAM_NAME_USERNAME: "<redacted>",
+        PARAM_NAME_PASSWORD: "<redacted>",
     }
     assert "test-serial" not in exported["url"]
     assert json.loads(base64.b64decode(exported["response"])) == {
-        "serialNumber": DIAGNOSTIC_REDACTED,
+        "serialNumber": "<redacted>",
         "value": 0,
     }
     assert client._response_log == before
