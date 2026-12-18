@@ -29,4 +29,6 @@ def test_trigger_transitions() -> None:
         sample = sample.with_realtime({"iregtrig": code}, partial=True)
         assert sample.regeneration_trigger_code == str(code)
     for data in ({}, {"iregtrig": "invalid"}):
-        assert sample.with_realtime(data, partial=False).regeneration_trigger_code is None
+        assert (
+            sample.with_realtime(data, partial=False).regeneration_trigger_code is None
+        )
