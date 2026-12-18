@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 import json
 import logging
+import math
 import re
 from time import monotonic
 
@@ -110,6 +111,7 @@ _SENSITIVE_PARTS = (
     "serial",
     "identifier",
     "deviceid",
+    "uniqueid",
     "connectionid",
     "clientid",
     "installationid",
@@ -235,6 +237,8 @@ def redact_payload(value: object, key: str = "", depth: int = 0) -> object:
         return result
     if isinstance(value, list):
         return [redact_payload(item, key, depth + 1) for item in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return _REDACTED
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
@@ -389,6 +393,32 @@ def _off_response(payload: object) -> object:
     return redact_payload(payload)
 
 
+def safe_response(source: str, payload: object) -> object:
+    """Apply the same response policy to HTTP logs and diagnostic history."""
+    if source == "/realtime/off":
+        return _off_response(payload)
+    if isinstance(payload, (dict, list)):
+        return redact_payload(payload)
+    return "<empty response>" if payload == "" else "<non-JSON response>"
+
+
+def diagnostic_record(
+    url: object, method: str, status: int, request: object, response: object
+) -> dict[str, object] | None:
+    """Retain only recognized device traffic, excluding headers and form data."""
+    source = _http_source(url)
+    if source is None:
+        return None
+    methods = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+    return {
+        "url": source,
+        "req_method": method if method in methods else "?",
+        "req_json_data": redact_payload(request),
+        "resp_status": str(status),
+        "response": json.dumps(safe_response(source, response)),
+    }
+
+
 def _log_http_response(args: tuple[object, ...]) -> None:
     """Log only structured device responses, never login or negotiation bodies."""
     if len(args) != 3:
@@ -407,13 +437,7 @@ def _log_http_response(args: tuple[object, ...]) -> None:
             status,
             monotonic() - timing[2],
         )
-    safe_payload: object
-    if source == "/realtime/off":
-        safe_payload = _off_response(payload)
-    elif isinstance(payload, (dict, list)):
-        safe_payload = redact_payload(payload)
-    else:
-        safe_payload = "<empty response>" if payload == "" else "<non-JSON response>"
+    safe_payload = safe_response(source, payload)
     _LOGGER.debug(
         "API diagnostics [HTTP %s] status=%d: %s", source, status, safe_payload
     )

@@ -2,20 +2,22 @@
 import base64
 from copy import deepcopy
 import json
+import logging
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock, call
+from unittest.mock import AsyncMock, MagicMock, Mock, call
 
 import attr
 import pytest
+from yarl import URL
 
-from custom_components.gruenbeck_cloud import diagnostics
+from custom_components.gruenbeck_cloud import api_debug, diagnostics
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
+    API_HOST,
+    API_SCHEME,
     DEVICE_SERIES,
-    DIAGNOSTIC_REDACTED,
-    PARAM_NAME_PASSWORD,
-    PARAM_NAME_USERNAME,
 )
+from custom_components.gruenbeck_cloud.api.exceptions import PyGruenbeckCloudResponseError
 from custom_components.gruenbeck_cloud.const import CONF_DEVICE_ID, DOMAIN
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -288,26 +290,59 @@ async def test_invalid_cached_response(
 
 
 @pytest.mark.asyncio
-async def test_library_cached_diagnostics(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Exercise the pinned library's actual cache export with no transport calls."""
-    api = PyGruenbeckCloud(username="test-user", password="test-password")
-    api._response_log.append(
-        {
-            "req_data": {
-                PARAM_NAME_USERNAME: "test-user",
-                PARAM_NAME_PASSWORD: "test-password",
-            },
-            "response": '{"value": 0}',
-        }
+async def test_library_cached_diagnostics(caplog: pytest.LogCaptureFixture) -> None:
+    """Check the real retention boundary, logs and decoded export."""
+    api = PyGruenbeckCloud(username="secret-user", password="secret-password")
+    response = Mock(status=200, headers={"Set-Cookie": "secret-cookie"})
+    response.json = AsyncMock(return_value={"access_token": "secret-token"})
+    session = MagicMock()
+    session.request.return_value.__aenter__.return_value = response
+    api.session = session
+    url = URL.build(
+        scheme=API_SCHEME,
+        host=API_HOST,
+        path="/api/devices/secret-device/parameters",
+        query={"code": "secret-code"},
     )
+    headers = {"Authorization": "secret-header"}
+    values = [False, 0, 1.5, None, {"password": "secret-password", "flow": 12}]
+    request = {"values": values, "pRegMo1": "08:00"}
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        await api._http_request(
+            url=url.with_path("/login"), headers=headers, data={"pwd": "secret-form"}
+        )
+        assert not api._response_log
+        response.json.side_effect = ValueError("secret-malformed")
+        with pytest.raises(PyGruenbeckCloudResponseError) as error:
+            await api._http_request(url=url, headers=headers)
+        assert "secret-" not in str(error.value)
+        assert not api._response_log
+        response.json.side_effect = None
+        response.json.return_value = "secret-malformed"
+        await api._http_request(url=url, headers=headers)
+        assert "secret-" not in repr(api._response_log)
+        for index in range(26):
+            payload = {"index": index, "values": values, "extra": "secret-text"}
+            response.json.return_value = payload
+            assert await api._http_request(
+                url=url, headers=headers, method="PATCH", json_data=request
+            ) is payload
+
+    assert "secret-" not in caplog.text
+    assert "secret-" not in repr(api._response_log)
+    assert request["values"][-1]["password"] == "secret-password"
     original = deepcopy(api._response_log)
-    request = AsyncMock(side_effect=AssertionError("Unexpected HTTP request"))
-    monkeypatch.setattr(api, "_http_request", request)
     result = await api.get_diagnostics()
-    assert result[0]["req_data"] == {
-        PARAM_NAME_USERNAME: DIAGNOSTIC_REDACTED,
-        PARAM_NAME_PASSWORD: DIAGNOSTIC_REDACTED,
-    }
-    assert json.loads(base64.b64decode(result[0]["response"])) == {"value": 0}
+    assert session.request.call_count == 29
+    assert len(result) == 25
+    assert "secret-" not in repr(result)
+    decoded = [json.loads(base64.b64decode(item["response"])) for item in result]
+    assert "secret-" not in repr(decoded)
+    assert [item["index"] for item in decoded] == list(range(1, 26))
+    safe = result[0]["req_json_data"]
+    assert safe["pRegMo1"] == "08:00"
+    assert safe["values"] == decoded[0]["values"]
+    assert safe["values"][:4] == [False, 0, 1.5, None]
+    assert safe["values"][-1]["flow"] == 12
+    safe["values"].clear()
     assert api._response_log == original
-    request.assert_not_awaited()

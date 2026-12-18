@@ -5,12 +5,12 @@ from __future__ import annotations
 import base64
 from collections import deque
 from collections.abc import Callable
+from copy import deepcopy
 import dataclasses
 from datetime import datetime
 import hashlib
 import json
 from json import JSONDecodeError
-import logging
 import random
 import re
 import socket
@@ -32,6 +32,7 @@ from aiohttp import (
 from aiohttp.typedefs import StrOrURL
 from yarl import URL
 
+from .. import api_debug
 from .const import (
     API_GET_MG_INFOS_ENDPOINT,
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
@@ -45,8 +46,6 @@ from .const import (
     API_WS_REQUEST_TIMEOUT,
     API_WS_SCHEME_WS,
     DEVICE_SERIES,
-    DIAGNOSTIC_REDACTED,
-    DIAGNOSTIC_REGEX,
     LOGIN_CODE_CHALLENGE_CHARS,
     LOGIN_STEP1_SETTINGS_REGEX,
     PARAM_NAME_ACCESS_TOKEN,
@@ -77,8 +76,6 @@ from .exceptions import (
 from .models import DailyUsageEntry, Device, DeviceParameters, GruenbeckAuthToken
 from .parameter_writes import prepare_parameter_write
 
-_LOGGER = logging.getLogger(__name__)
-
 
 class PyGruenbeckCloud:
     """Class for communicate with the Grünbeck cloud."""
@@ -89,16 +86,16 @@ class PyGruenbeckCloud:
     _ws_client: ClientWebSocketResponse | None = None
     _auth_token: GruenbeckAuthToken | None = None
     _device: Device | None = None
-    logger: logging.Logger = logging.getLogger(__name__)
 
     def __init__(self, username: str, password: str) -> None:
         """Initialize PyGruenbeckCloud Class."""
+        self.logger = api_debug.API_LOGGER
         self._username = username
         self._password = password
         self._reported_parameter_keys: frozenset[str] | None = None
 
         # Last responses
-        self._response_log: deque = deque(maxlen=25)
+        self._response_log: deque[dict[str, Any]] = deque(maxlen=25)
 
     @staticmethod
     def _placeholder_to_values_dict(
@@ -140,52 +137,11 @@ class PyGruenbeckCloud:
         return [result, challenge_hash]
 
     async def get_diagnostics(self) -> list[dict[str, Any]]:
-        """Return a dict with diagnostic information for debugging purposes."""
-        result = []
-
-        def _filter(str_value: str) -> str:
-            # Replace serial_number
-            if (
-                isinstance(self.device, Device)
-                and self.device.serial_number is not None
-            ):
-                str_value = str_value.replace(
-                    self.device.serial_number, DIAGNOSTIC_REDACTED
-                )
-
-            for regex in DIAGNOSTIC_REGEX:
-                index = regex["index"]
-                for match in regex["regex"].findall(str_value):
-                    if isinstance(match, tuple):
-                        str_value = str_value.replace(match[index], DIAGNOSTIC_REDACTED)
-                    else:
-                        str_value = str_value.replace(match, DIAGNOSTIC_REDACTED)
-
-            return str_value
-
-        # We need to remove data for privacy reasons!
-        for entry in self._response_log:
-            new_entry = {}
-            for key, value in entry.items():
-                if isinstance(value, str):
-                    new_entry[key] = _filter(value)
-                elif isinstance(value, dict):
-                    new_entry[key] = {}  # type: ignore[assignment]
-                    for sub_key, sub_value in value.items():
-                        # Replace PARAM_NAME_USERNAME and PARAM_NAME_PASSWORD !!
-                        if sub_key in (PARAM_NAME_USERNAME, PARAM_NAME_PASSWORD):
-                            new_entry[key][sub_key] = DIAGNOSTIC_REDACTED  # type: ignore[index]  # noqa: E501
-                        else:
-                            new_entry[key][sub_key] = _filter(sub_value)  # type: ignore[index]  # noqa: E501
-                else:
-                    new_entry[key] = value
-
-                # We encode responses to base64 to reduce size
-                if key == "response":
-                    new_entry[key] = base64.b64encode(new_entry[key].encode("utf-8"))  # type: ignore[assignment]  # noqa: E501
-
-            result.append(new_entry)
-
+        """Export independent snapshots in the existing base64 response format."""
+        result = deepcopy(list(self._response_log))
+        for record in result:
+            if "response" in record:
+                record["response"] = base64.b64encode(record["response"].encode())
         return result
 
     async def login(self) -> bool:
@@ -243,13 +199,13 @@ class PyGruenbeckCloud:
             use_cookies=use_cookies,
         )
         if not isinstance(response, str):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         # Extract SETTINGS Json from HTML
         match = LOGIN_STEP1_SETTINGS_REGEX.findall(response)
         if len(match) != 1:
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         # Fix JSON String
@@ -261,7 +217,7 @@ class PyGruenbeckCloud:
         try:
             settings = json.loads(json_response)
         except json.decoder.JSONDecodeError as ex:
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg) from ex
 
         return {
@@ -359,7 +315,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, str):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         start = response.index("code%3d") + 7
@@ -396,7 +352,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         return response
@@ -489,7 +445,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, list):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         # Keep ME for compatibility with the integration's configuration flow.
@@ -556,7 +512,7 @@ class PyGruenbeckCloud:
             raise PyGruenbeckCloudResponseError(msg)
 
         if data.get("id") != self.device.id:
-            msg = f"Got invalid device id {data.get('id')}, expected {self.device.id}"
+            msg = "Cloud returned a different device ID"
             raise PyGruenbeckCloudResponseError(msg)
 
         # Update current device object
@@ -705,14 +661,11 @@ class PyGruenbeckCloud:
             ],
         )
         if not isinstance(response, dict):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         if "error" in response:
-            error = (
-                f"Unable to update parameter {list(data)}, "
-                f"error from API is '{response['error']['type']}'."
-            )
+            error = "Cloud rejected parameter update"
             self.logger.error(error)
 
             raise PyGruenbeckCloudUpdateParameterError(error)
@@ -939,6 +892,9 @@ class PyGruenbeckCloud:
                     response = await resp.json()
                 except ContentTypeError:
                     response = await resp.text()
+                except (ValueError, RecursionError):
+                    msg = "Invalid cloud JSON response"
+                    raise PyGruenbeckCloudResponseError(msg) from None
 
                 self.logger.debug(
                     "Response from URL %s with status %d was %s",
@@ -947,30 +903,23 @@ class PyGruenbeckCloud:
                     response,
                 )
 
-                self._response_log.append(
-                    {
-                        "url": str(url),
-                        "req_method": method,
-                        "req_headers": headers,
-                        "req_data": data,
-                        "req_json_data": json_data,
-                        "resp_headers": resp.headers,
-                        "resp_status": str(resp.status),
-                        "response": str(await resp.text()),
-                    }
+                record = api_debug.diagnostic_record(
+                    url, method, resp.status, json_data, response
                 )
+                if record is not None:
+                    self._response_log.append(record)
 
                 if (
                     not isinstance(response, str)
                     and not isinstance(response, dict)
                     and not isinstance(response, list)
                 ):
-                    msg = f"Response from URL {url} has incorrect type {type(response)}"
+                    msg = "Unexpected cloud response type"
                     raise PyGruenbeckCloudResponseError(msg)
 
                 if resp.status not in expected_status_codes:
                     error = (
-                        f"Response status code for {url} is {resp.status},"
+                        f"Response status code for cloud is {resp.status},"
                         f" we expected one of {expected_status_codes}."
                     )
                     self.logger.error(error)
@@ -981,9 +930,8 @@ class PyGruenbeckCloud:
                     self.session.cookie_jar.update_cookies(resp.cookies)
 
                 return response
-        except (ClientConnectorError, ServerDisconnectedError) as ex:
-            self.logger.error("%s", ex)
-            raise PyGruenbeckCloudConnectionError(ex) from ex
+        except (ClientConnectorError, ServerDisconnectedError):
+            raise PyGruenbeckCloudConnectionError("Cloud connection failed") from None
 
     @property
     def connected(self) -> bool:
@@ -1028,8 +976,9 @@ class PyGruenbeckCloud:
             WSServerHandshakeError,
             ClientConnectionError,
             socket.gaierror,
-        ) as ex:
-            raise PyGruenbeckCloudConnectionError(ex) from ex
+        ):
+            msg = "WebSocket connection failed"
+            raise PyGruenbeckCloudConnectionError(msg) from None
 
     async def listen(self, callback: Callable[[Device], None]) -> None:
         """Listen for WebSocket messages."""
@@ -1040,22 +989,22 @@ class PyGruenbeckCloud:
         while not self._ws_client.closed:
             ws_msg = await self._ws_client.receive()
             self.logger.debug("WebSocket Message received: %s", ws_msg.data)
-            self._response_log.append(
-                {
-                    "ws_tye": str(ws_msg.type),
-                    "ws_data": str(
-                        ws_msg.data,
-                    ),
-                }
-            )
 
             if ws_msg.type == WSMsgType.ERROR:
-                raise PyGruenbeckCloudConnectionError(self._ws_client.exception())
+                raise PyGruenbeckCloudConnectionError("WebSocket connection failed")
 
             if ws_msg.type == WSMsgType.TEXT:
                 try:
                     # There is a "%1E = Record Separator" char at the end of the string!
                     response = json.loads(ws_msg.data.strip())
+
+                    if isinstance(response, (dict, list)):
+                        self._response_log.append(
+                            {
+                                "ws_type": str(ws_msg.type),
+                                "ws_data": api_debug.redact_payload(response),
+                            }
+                        )
 
                     if response:
                         device = self.device.update_from_ws_response(data=response)  # type: ignore[union-attr]  # noqa: E501
@@ -1123,7 +1072,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         return [response["url"], response["accessToken"]]
@@ -1155,7 +1104,7 @@ class PyGruenbeckCloud:
         )
 
         if not isinstance(response, dict):
-            msg = f"Incorrect response from {url}"
+            msg = "Incorrect cloud response"
             raise PyGruenbeckCloudResponseError(msg)
 
         return response["connectionId"]  # type: ignore[no-any-return]
