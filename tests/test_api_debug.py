@@ -380,6 +380,10 @@ async def test_real_library_websocket_listener(
     callback.assert_called_once_with(device)
     assert "'newValue': 42" in caplog.text
     assert "secret-" not in caplog.text
+    assert "secret-" not in repr(api._response_log)
+    records = await api.get_diagnostics()
+    assert records[0]["ws_data"]["arguments"][0]["newValue"] == 42
+    assert "secret-" not in repr(records)
 
 
 def test_failed_redaction_drops_record(

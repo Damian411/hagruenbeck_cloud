@@ -11,6 +11,7 @@ import pytest
 from yarl import URL
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud, pygruenbeck_cloud
+from custom_components.gruenbeck_cloud.api.const import API_HOST, API_SCHEME
 from custom_components.gruenbeck_cloud.api.exceptions import (
     PyGruenbeckCloudConnectionError,
     PyGruenbeckCloudMissingAuthTokenError,
@@ -19,7 +20,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
 )
 from custom_components.gruenbeck_cloud.api.models import GruenbeckAuthToken
 
-_URL = URL("https://example.invalid/test")
+_URL = URL.build(scheme=API_SCHEME, host=API_HOST, path="/api/devices/test/")
 
 
 @pytest.fixture
@@ -187,7 +188,8 @@ async def test_http_response_types(client: PyGruenbeckCloud, value: object) -> N
         method="GET", url=_URL, headers={}, allow_redirects=False, data=None, json=None
     )
     assert client._response_log[-1]["resp_status"] == "200"
-    assert json.loads(client._response_log[-1]["response"]) == value
+    expected = "<non-JSON response>" if isinstance(value, str) else value
+    assert json.loads(client._response_log[-1]["response"]) == expected
 
 
 @pytest.mark.asyncio
@@ -255,12 +257,14 @@ async def test_http_explicit_status_and_request_arguments(
 async def test_http_connection_error(client: PyGruenbeckCloud) -> None:
     """Map a server disconnect to the API's connection exception."""
     response = _response({})
-    error = ServerDisconnectedError()
+    error = ServerDisconnectedError("test-error")
     response.json.side_effect = error
     client.session = _session(response)
     with pytest.raises(PyGruenbeckCloudConnectionError) as exc:
         await client._http_request(url=_URL, headers={})
-    assert exc.value.__cause__ is error
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__
+    assert "test-error" not in str(exc.value)
 
 
 @pytest.mark.asyncio

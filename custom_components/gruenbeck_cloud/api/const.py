@@ -439,25 +439,6 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
     },
 }
 
-# Diagnostic
-DIAGNOSTIC_REDACTED: Final = "**REDACTED**"
-DIAGNOSTIC_REGEX: list[dict[str, Any]] = [
-    {
-        "regex": re.compile(r"%3d([A-Za-z0-9_\-\.]+)(%26|\")"),
-        "index": 0,
-    },
-    {
-        "regex": re.compile(
-            r"(access_token|id_token|client_info|resource|refresh_token|id|serialNumber|accessToken|connectionId|pmailadress|pname|ptelnr)\":\s*\"([A-Za-z0-9_\-\.\/\s@+]+)\""  # noqa: E501
-        ),
-        "index": 1,
-    },
-    {
-        "regex": re.compile(r"Bearer ([A-Za-z0-9_\-\.]+)"),
-        "index": 0,
-    },
-]
-
 # Mapping of some Parameter from API
 PARAMETER_OPERATION_MODES: dict[int, str] = {
     1: "Eco",

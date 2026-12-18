@@ -151,7 +151,9 @@ async def test_connection_failure_mapping(
     client._ws_session = session
     with pytest.raises(PyGruenbeckCloudConnectionError) as exc:
         await client.connect()
-    assert exc.value.__cause__ is error
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__
+    assert "test-error" not in str(exc.value)
     assert not client.connected
     # The caller owns cleanup in this injected failure case.
     await session.close()
