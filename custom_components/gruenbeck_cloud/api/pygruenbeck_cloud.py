@@ -312,20 +312,14 @@ class PyGruenbeckCloud:
             use_cookies=use_cookies,
         )
 
-        if "status" in response:
-            parsed_response = {}
-            if isinstance(response, str):
-                parsed_response = json.loads(response)
-            elif isinstance(response, dict):
-                parsed_response = response
-            else:
-                msg = f"Incorrect response from {url}"
-                raise PyGruenbeckCloudResponseError(msg)
-
-            if parsed_response["status"] == "200":
-                return True
-
-        return False
+        if isinstance(response, str):
+            response = json.loads(response)
+        status = str(response.get("status")) if isinstance(response, dict) else ""
+        if status == "200":
+            return True
+        if status == "401":
+            return False
+        raise PyGruenbeckCloudResponseError("Unexpected login response")
 
     async def _login_step3(self, auth_data: dict[str, str]) -> str:
         scheme = WEB_REQUESTS["login_step_3"]["scheme"]
@@ -437,19 +431,28 @@ class PyGruenbeckCloud:
             method=method,
             data=data,
             use_cookies=use_cookies,
+            expected_status_codes=[aiohttp.http.HTTPStatus.OK, aiohttp.http.HTTPStatus.BAD_REQUEST],
         )
         if not isinstance(response, dict):
-            msg = f"Incorrect response from {url}"
-            raise PyGruenbeckCloudResponseError(msg)
+            raise PyGruenbeckCloudResponseError("Invalid token refresh response")
+        if response.get("error") == "invalid_grant":
+            return False
 
-        # @TODO - Check response if token is expired!
-
-        self._auth_token.access_token = response["access_token"]
-        self._auth_token.refresh_token = response["refresh_token"]
-        self._auth_token.not_before = datetime.fromtimestamp(response["not_before"])
-        self._auth_token.expires_on = datetime.fromtimestamp(response["expires_on"])
-        self._auth_token.expires_in = response["expires_in"]
-
+        # Validate the entire response before replacing the cached credentials.
+        try:
+            renewed = dataclasses.replace(
+                self._auth_token,
+                access_token=response["access_token"],
+                refresh_token=response["refresh_token"],
+                not_before=datetime.fromtimestamp(response["not_before"]),
+                expires_on=datetime.fromtimestamp(response["expires_on"]),
+                expires_in=response["expires_in"],
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            raise PyGruenbeckCloudResponseError("Invalid token refresh response") from None
+        if not self._usable_token(renewed):
+            raise PyGruenbeckCloudResponseError("Unusable refreshed token")
+        self._auth_token = renewed
         return True
 
     async def get_devices(self) -> list[Device]:
@@ -1179,21 +1182,31 @@ class PyGruenbeckCloud:
 
         return response["connectionId"]  # type: ignore[no-any-return]
 
+    @staticmethod
+    def _usable_token(token: GruenbeckAuthToken) -> bool:
+        """Check credentials before using them or caching a refresh."""
+        return (
+            isinstance(token.access_token, str)
+            and bool(token.access_token)
+            and isinstance(token.refresh_token, str)
+            and bool(token.refresh_token)
+            and not token.is_expired()
+        )
+
     async def _get_web_access_token(self) -> str:
-        """Get current WebSocket token."""
-        if not isinstance(self._auth_token, GruenbeckAuthToken):
-            await self.login()
+        """Reuse a valid token or attempt at most one login."""
+        token = self._auth_token
+        if isinstance(token, GruenbeckAuthToken) and self._usable_token(token):
+            return token.access_token
 
-        # Refreshes the token if needed
-        if not self._auth_token.is_expired():  # type: ignore[union-attr]
-            return self._auth_token.access_token  # type: ignore[union-attr]
+        if not isinstance(token, GruenbeckAuthToken) or not await self._refresh_web_token():
+            if not await self.login():
+                raise PyGruenbeckCloudMissingAuthTokenError("Cloud login rejected")
 
-        refresh = await self._refresh_web_token()
-        if not refresh:
-            self.logger.info("Unable to refresh token, need to relogin.")
-            await self.login()
-
-        return self._auth_token.access_token  # type: ignore[union-attr]
+        token = self._auth_token
+        if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(token):
+            raise PyGruenbeckCloudResponseError("Unusable access token")
+        return token.access_token
 
     async def close(self) -> None:
         """Close all connections."""
