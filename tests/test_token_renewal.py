@@ -17,7 +17,7 @@ from custom_components.gruenbeck_cloud.api.models import GruenbeckAuthToken
 pytestmark = pytest.mark.asyncio
 
 
-def token(hours=1):
+def token(hours: int = 1) -> GruenbeckAuthToken:
     now = datetime.now()
     return GruenbeckAuthToken(
         "cached", "refresh", now, now + timedelta(hours=hours), 3600, "/tenant"
@@ -26,19 +26,21 @@ def token(hours=1):
 
 @pytest.mark.parametrize("expired", [False, True])
 @pytest.mark.parametrize("accepted", [False, True])
-async def test_login_once(expired, accepted):
+async def test_login_once(expired: bool, accepted: bool) -> None:
     client = PyGruenbeckCloud("user", "password")
     if expired:
         client._auth_token = token(-1)
 
-    async def login():
+    async def login() -> bool:
         if accepted:
             client._auth_token = token()
         return accepted
 
     with (
         patch.object(client, "login", AsyncMock(side_effect=login)) as attempt,
-        patch.object(client, "_http_request", return_value={"error": "invalid_grant"}) as request,
+        patch.object(
+            client, "_http_request", return_value={"error": "invalid_grant"}
+        ) as request,
     ):
         if accepted:
             assert await client._get_web_access_token() == "cached"
@@ -49,7 +51,7 @@ async def test_login_once(expired, accepted):
         assert request.await_count == int(expired)
 
 
-async def test_refresh_then_reuse():
+async def test_refresh_then_reuse() -> None:
     client = PyGruenbeckCloud("user", "password")
     client._auth_token = token(-1)
     now = int(datetime.now().timestamp())
@@ -70,8 +72,10 @@ async def test_refresh_then_reuse():
         login.assert_not_awaited()
 
 
-@pytest.mark.parametrize("error", [TimeoutError, asyncio.CancelledError, PyGruenbeckCloudResponseStatusError])
-async def test_refresh_failure_propagates(error):
+@pytest.mark.parametrize(
+    "error", [TimeoutError, asyncio.CancelledError, PyGruenbeckCloudResponseStatusError]
+)
+async def test_refresh_failure_propagates(error: type[BaseException]) -> None:
     client = PyGruenbeckCloud("user", "password")
     client._auth_token = token(-1)
     with (
@@ -83,8 +87,10 @@ async def test_refresh_failure_propagates(error):
     login.assert_not_awaited()
 
 
-@pytest.mark.parametrize("response", [{"error": "server_error"}, {"access_token": "partial"}])
-async def test_incomplete_refresh_preserves_token(response):
+@pytest.mark.parametrize(
+    "response", [{"error": "server_error"}, {"access_token": "partial"}]
+)
+async def test_incomplete_refresh_preserves_token(response: dict[str, str]) -> None:
     client = PyGruenbeckCloud("user", "password")
     client._auth_token = token(-1)
     with (
@@ -98,10 +104,10 @@ async def test_incomplete_refresh_preserves_token(response):
 
 
 @pytest.mark.parametrize("result", [None, token(-1)])
-async def test_unusable_login_result(result):
+async def test_unusable_login_result(result: GruenbeckAuthToken | None) -> None:
     client = PyGruenbeckCloud("user", "password")
 
-    async def login():
+    async def login() -> bool:
         client._auth_token = result
         return True
 
@@ -113,10 +119,18 @@ async def test_unusable_login_result(result):
         await client._get_web_access_token()
 
 
-@pytest.mark.parametrize("response", [{"status": "400"}, {"status": "401"}, {}, {"status": "503"}, {"status": "429"}])
-async def test_login_response_classification(response):
+@pytest.mark.parametrize(
+    "response",
+    [{"status": "400"}, {"status": "401"}, {}, {"status": "503"}, {"status": "429"}],
+)
+async def test_login_response_classification(response: dict[str, str]) -> None:
     client = PyGruenbeckCloud("user", "password")
-    settings = {"tenant": "/tenant", "policy": "policy", "csrf_token": "csrf", "transId": "id"}
+    settings = {
+        "tenant": "/tenant",
+        "policy": "policy",
+        "csrf_token": "csrf",
+        "transId": "id",
+    }
     expected = (
         PyGruenbeckCloudMissingAuthTokenError
         if response.get("status") in {"400", "401"}
