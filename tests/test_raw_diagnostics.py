@@ -1,4 +1,6 @@
 """Regression tests for additional raw cloud diagnostic entities."""
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -18,7 +20,8 @@ from custom_components.gruenbeck_cloud.extra_measurements import (
     ExtraMeasurements,
 )
 from custom_components.gruenbeck_cloud.sensor import SENSORS
-from homeassistant.const import EntityCategory
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import EntityCategory, UnitOfTime
 
 
 @pytest.fixture(params=sorted(DEVICE_SERIES.values()))
@@ -38,7 +41,7 @@ def device(request: pytest.FixtureRequest) -> ExtendedDevice:
 
 
 def test_diagnostic_entities(device: ExtendedDevice) -> None:
-    """Read raw data without assigning unverified units or alarm meanings."""
+    """Display interpreted units while retaining unverified diagnostic fields."""
     device.update_from_http_response(
         {"mregpercent2": 0, "msaltrange": False, "iregtrig": "9"}
     )
@@ -59,7 +62,13 @@ def test_diagnostic_entities(device: ExtendedDevice) -> None:
         assert description.value_fn(updated) == value
         assert description.entity_registry_enabled_default is True
         assert description.entity_category == EntityCategory.DIAGNOSTIC
-        assert description.native_unit_of_measurement is None
+        assert description.translation_key == key
+        if key == "inspection_parameter":
+            assert description.native_unit_of_measurement == UnitOfTime.DAYS
+            assert description.device_class == SensorDeviceClass.DURATION
+        else:
+            assert description.native_unit_of_measurement is None
+            assert description.device_class is None
         assert description.state_class is None
     flags = {item.key: item for item in BINARY_SENSORS}
     flag = flags["salt_range_flag"]
@@ -68,6 +77,38 @@ def test_diagnostic_entities(device: ExtendedDevice) -> None:
     assert flag.device_class is None
     assert flag.entity_category == EntityCategory.DIAGNOSTIC
     assert flags["salt_supply_low"].value_fn(updated) is False
+
+
+@pytest.mark.parametrize("value", [0, 180])
+def test_inspection_interval_independent_of_countdown(
+    device: ExtendedDevice, value: int
+) -> None:
+    """Preserve the parameter as days regardless of the realtime countdown."""
+    device.additional_measurements = (
+        device.additional_measurements.with_parameters({"pinspect": value})
+        .with_refresh_raw({"minspect": 34})
+    )
+    sensors = {item.key: item for item in SENSORS}
+    assert sensors["inspection_parameter"].value_fn(device) == value
+    assert sensors["refresh_minspect"].value_fn(device) == 34
+    device.additional_measurements = device.additional_measurements.with_parameters({})
+    assert sensors["inspection_parameter"].value_fn(device) is None
+    assert sensors["refresh_minspect"].value_fn(device) == 34
+
+
+@pytest.mark.parametrize(
+    ("resource", "expected"),
+    [
+        ("strings.json", "Inspection interval"),
+        ("translations/en.json", "Inspection interval"),
+        ("translations/de.json", "Inspektionsintervall"),
+    ],
+)
+def test_inspection_interval_translation(resource: str, expected: str) -> None:
+    """Use a meaningful display name without changing the translation key."""
+    root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
+    data = json.loads((root / resource).read_text(encoding="utf-8"))
+    assert data["entity"]["sensor"]["inspection_parameter"]["name"] == expected
 
 
 def test_complete_realtime_and_delta(device: ExtendedDevice) -> None:

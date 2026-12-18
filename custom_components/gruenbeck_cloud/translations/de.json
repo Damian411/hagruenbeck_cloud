@@ -423,7 +423,7 @@
         "name": "Berechnete Regenerationszeit"
       },
       "inspection_parameter": {
-        "name": "Inspektionsparameter (Rohwert)"
+        "name": "Inspektionsintervall"
       },
       "hygiene_interval_parameter": {
         "name": "Hygieneintervall (Rohwert)"
