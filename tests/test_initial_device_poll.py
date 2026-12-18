@@ -8,9 +8,7 @@ import pytest
 from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
-from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudMissingAuthTokenError,
-)
+from custom_components.gruenbeck_cloud.api.exceptions import AuthenticationError
 from custom_components.gruenbeck_cloud.const import DOMAIN
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -202,7 +200,7 @@ async def test_initial_poll_failure(
 async def test_initial_selection_auth_failure(coordinator: Mock) -> None:
     """Preserve reauthentication instead of treating it as missing details."""
     request = coordinator.api._http_request
-    request.side_effect = [[discovery()], PyGruenbeckCloudMissingAuthTokenError()]
+    request.side_effect = [[discovery()], AuthenticationError()]
     with pytest.raises(ConfigEntryAuthFailed):
         await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert request_paths(request) == ["/api/devices", "/api/devices/test-device/"]

@@ -15,8 +15,8 @@ from custom_components.gruenbeck_cloud.api.const import (
     DEVICE_SERIES,
 )
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 from custom_components.gruenbeck_cloud.const import (
@@ -157,8 +157,8 @@ async def test_disconnect_order(http_only: bool) -> None:
 @pytest.mark.parametrize(
     ("error_type", "expected"),
     [
-        (PyGruenbeckCloudMissingAuthTokenError, ConfigEntryAuthFailed),
-        (PyGruenbeckCloudResponseStatusError, UpdateFailed),
+        (AuthenticationError, ConfigEntryAuthFailed),
+        (ResponseStatusError, UpdateFailed),
         (TimeoutError, UpdateFailed),
     ],
 )
@@ -189,14 +189,15 @@ async def test_token_login_rejection_triggers_reauth(
     """Preserve reauthentication when automatic login is rejected."""
     api = cloud._GruenbeckCloudApi("user", "password")
     api._device = Mock()
-    login = AsyncMock(return_value=False)
+    login = AsyncMock(side_effect=AuthenticationError("Cloud login rejected"))
     request = AsyncMock(side_effect=AssertionError)
     monkeypatch.setattr(api, "login", login)
     monkeypatch.setattr(api, "_http_request", request)
     coordinator = Mock(http_only=http_only, api=api)
     with pytest.raises(ConfigEntryAuthFailed) as exc:
         await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
-    assert isinstance(exc.value.__cause__, PyGruenbeckCloudMissingAuthTokenError)
+    assert exc.value.__suppress_context__
+    assert isinstance(exc.value.__context__, AuthenticationError)
     login.assert_awaited_once_with()
     request.assert_not_awaited()
 
@@ -317,7 +318,7 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
         connected=False,
         _ws_session=None,
         _ws_client=None,
-        leave_sd=AsyncMock(side_effect=PyGruenbeckCloudResponseStatusError("500")),
+        leave_sd=AsyncMock(side_effect=ResponseStatusError("500")),
     )
     entry = Mock()
     entry.async_create_background_task.side_effect = (

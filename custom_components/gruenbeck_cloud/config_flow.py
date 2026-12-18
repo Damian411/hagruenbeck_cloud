@@ -19,13 +19,7 @@ from homeassistant.helpers.selector import (
     selector,
 )
 
-from .api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
-)
+from .api.exceptions import ApiError, AuthenticationError, RequestTimeoutError
 from .api.models import Device
 from .api_debug import API_LOGGER
 from .auth_diagnostics import DiagnosticGruenbeckCloud as PyGruenbeckCloud
@@ -226,9 +220,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             completed = False
             try:
-                if not await api.login():
-                    msg = "Unable to login to Grünbeck Cloud"
-                    raise InvalidAuth(msg)
+                await api.login()
 
                 devices = await api.get_devices()
                 _LOGGER.debug("Got %d Devices", len(devices))
@@ -249,25 +241,22 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if completed:
                         raise CannotConnect from None
 
-        except TimeoutError as err:
+        except (TimeoutError, RequestTimeoutError) as err:
             _LOGGER.warning("Discovery timed out: %s", type(err).__name__)
-            raise CannotConnectTimeout from err
-        except PyGruenbeckCloudMissingAuthTokenError as err:
-            raise InvalidAuth from err
+            raise CannotConnectTimeout from None
+        except AuthenticationError:
+            raise InvalidAuth from None
         except (
             ClientError,
             ConnectionError,
             IndexError,
             KeyError,
-            PyGruenbeckCloudConnectionError,
-            PyGruenbeckCloudError,
-            PyGruenbeckCloudResponseError,
-            PyGruenbeckCloudResponseStatusError,
+            ApiError,
             ValidationError,
             ValueError,
         ) as err:
             _LOGGER.warning("Discovery failed: %s", type(err).__name__)
-            raise CannotConnect from err
+            raise CannotConnect from None
 
 
 class GruenbeckOptionsFlow(config_entries.OptionsFlow):

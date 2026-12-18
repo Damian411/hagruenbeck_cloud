@@ -7,9 +7,11 @@ import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ClientStateError,
+    RequestTimeoutError,
+    ResponseStatusError,
+    TransportError,
 )
 
 
@@ -50,12 +52,20 @@ async def test_successful_http_session(api: Mock, wait: AsyncMock) -> None:
     assert wait.await_args_list == [call(5), call(1)]
     api.connect.assert_not_awaited()
     await session.close()
-    with pytest.raises(PyGruenbeckCloudError, match="closed"):
+    with pytest.raises(ClientStateError, match="closed"):
         await session.refresh(api.read_update)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [TimeoutError, PyGruenbeckCloudResponseStatusError])
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError,
+        ResponseStatusError,
+        TransportError,
+        RequestTimeoutError,
+    ],
+)
 async def test_control_failure_falls_back_once(
     api: Mock, wait: AsyncMock, error: type[Exception]
 ) -> None:
@@ -115,7 +125,7 @@ async def test_task_cancel_during_wait(
     api.read_update.assert_not_awaited()
     api.connect.assert_not_awaited()
     await session.close()
-    with pytest.raises(PyGruenbeckCloudError, match="closed"):
+    with pytest.raises(ClientStateError, match="closed"):
         await session.refresh(api.read_update)
 
 
@@ -187,9 +197,7 @@ async def test_second_refresh_timeout(api: Mock, wait: AsyncMock) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "error", [asyncio.CancelledError, PyGruenbeckCloudMissingAuthTokenError]
-)
+@pytest.mark.parametrize("error", [asyncio.CancelledError, AuthenticationError])
 async def test_interrupted_second_refresh(
     api: Mock, wait: AsyncMock, error: type[BaseException]
 ) -> None:
@@ -228,9 +236,9 @@ async def test_off_request(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("stage", ["refresh_sd", "read_update"])
 async def test_auth_failure_preserved(api: Mock, wait: AsyncMock, stage: str) -> None:
     """Authentication errors must reach the coordinator."""
-    getattr(api, stage).side_effect = PyGruenbeckCloudMissingAuthTokenError("expired")
+    getattr(api, stage).side_effect = AuthenticationError("expired")
     session = realtime.HttpRealtimeSession(api)
-    with pytest.raises(PyGruenbeckCloudMissingAuthTokenError):
+    with pytest.raises(AuthenticationError):
         await session.refresh(api.read_update)
     api.enter_sd.assert_not_awaited()
     api.off.assert_not_awaited()

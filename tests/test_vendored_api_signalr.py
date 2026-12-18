@@ -3,7 +3,7 @@ import asyncio
 import json
 from unittest.mock import AsyncMock, Mock
 
-from aiohttp import ClientConnectionError, WSMsgType
+from aiohttp import ClientConnectionError, ClientPayloadError, InvalidURL, WSMsgType
 import pytest
 
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud, pygruenbeck_cloud
@@ -15,10 +15,10 @@ from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_PING,
 )
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudConnectionClosedError,
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudResponseError,
+    ConnectionFailure,
+    RequestTimeoutError,
+    ResponseError,
+    TransportError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device
 
@@ -116,22 +116,26 @@ async def test_connect_negotiate_handshake_and_disconnect(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stage", [1, 2])
+@pytest.mark.parametrize("invalid", [[], {}])
 async def test_negotiation_invalid_response(
-    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, stage: int
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: int,
+    invalid: object,
 ) -> None:
     """Reject an invalid negotiation response before opening a WebSocket."""
     if stage == 1:
-        payload: list[object] = ["bad"]
+        payload: list[object] = [invalid]
     else:
         payload = [
             {"url": "https://example.invalid", "accessToken": "test-ws-token"},
-            [],
+            invalid,
         ]
     request = AsyncMock(side_effect=payload)
     monkeypatch.setattr(client, "_http_request", request)
     factory = Mock()
     monkeypatch.setattr(pygruenbeck_cloud, "ClientSession", factory)
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await client.connect()
     assert request.await_count == stage
     factory.assert_not_called()
@@ -139,17 +143,28 @@ async def test_negotiation_invalid_response(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ClientConnectionError("test-error"), ConnectionFailure),
+        (TimeoutError("test-error"), RequestTimeoutError),
+        (ClientPayloadError("test-error"), TransportError),
+        (InvalidURL("test-error"), InvalidURL),
+    ],
+)
 async def test_connection_failure_mapping(
-    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    expected: type[Exception],
 ) -> None:
     """Map a WebSocket connection failure to the library exception."""
     monkeypatch.setattr(
         client, "_get_ws_tokens", AsyncMock(return_value=["test-token", "test-id"])
     )
-    error = ClientConnectionError("test-error")
     session = Mock(ws_connect=AsyncMock(side_effect=error), close=AsyncMock())
     client._ws_session = session
-    with pytest.raises(PyGruenbeckCloudConnectionError) as exc:
+    with pytest.raises(expected) as exc:
         await client.connect()
     assert exc.value.__cause__ is None
     assert exc.value.__suppress_context__
@@ -240,8 +255,10 @@ def test_model_ignores_non_device_messages(payload: dict[str, object]) -> None:
 def test_model_rejects_mismatched_serial() -> None:
     """Reject a frame belonging to another device."""
     device = _device()
-    with pytest.raises(PyGruenbeckCloudError):
+    with pytest.raises(ResponseError) as exc:
         device.update_from_ws_response(_data("other-device"))
+    assert "other-device" not in str(exc.value)
+    assert device.serial_number not in str(exc.value)
     assert device.realtime.current_flow_rate is None
 
 
@@ -249,11 +266,11 @@ def test_model_rejects_mismatched_serial() -> None:
 @pytest.mark.parametrize(
     ("message_type", "error"),
     [
-        (WSMsgType.ERROR, PyGruenbeckCloudConnectionError),
-        (WSMsgType.BINARY, PyGruenbeckCloudResponseError),
-        (WSMsgType.CLOSE, PyGruenbeckCloudConnectionClosedError),
-        (WSMsgType.CLOSED, PyGruenbeckCloudConnectionClosedError),
-        (WSMsgType.CLOSING, PyGruenbeckCloudConnectionClosedError),
+        (WSMsgType.ERROR, ConnectionFailure),
+        (WSMsgType.BINARY, ResponseError),
+        (WSMsgType.CLOSE, ConnectionFailure),
+        (WSMsgType.CLOSED, ConnectionFailure),
+        (WSMsgType.CLOSING, ConnectionFailure),
     ],
 )
 async def test_listener_transport_errors(

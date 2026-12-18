@@ -17,9 +17,7 @@ from custom_components.gruenbeck_cloud.api.const import (
     API_SCHEME,
     DEVICE_SERIES,
 )
-from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudResponseError,
-)
+from custom_components.gruenbeck_cloud.api.exceptions import ResponseError
 from custom_components.gruenbeck_cloud.const import CONF_DEVICE_ID, DOMAIN
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -315,7 +313,7 @@ async def test_library_cached_diagnostics(caplog: pytest.LogCaptureFixture) -> N
         )
         assert not api._response_log
         response.json.side_effect = ValueError("secret-malformed")
-        with pytest.raises(PyGruenbeckCloudResponseError) as error:
+        with pytest.raises(ResponseError) as error:
             await api._http_request(url=url, headers=headers)
         assert "secret-" not in str(error.value)
         assert not api._response_log

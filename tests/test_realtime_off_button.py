@@ -11,11 +11,11 @@ from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import button, coordinator as cloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ClientStateError,
+    ConnectionFailure,
+    ResponseError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import DOMAIN
@@ -109,11 +109,11 @@ async def test_manual_realtime_button_setup(
     "error",
     [
         TimeoutError,
-        PyGruenbeckCloudConnectionError,
-        PyGruenbeckCloudError,
-        PyGruenbeckCloudMissingAuthTokenError,
-        PyGruenbeckCloudResponseError,
-        PyGruenbeckCloudResponseStatusError,
+        ConnectionFailure,
+        ClientStateError,
+        AuthenticationError,
+        ResponseError,
+        ResponseStatusError,
     ],
 )
 async def test_off_button_reports_failure(
@@ -190,7 +190,7 @@ async def test_manual_update_reads_only_update() -> None:
 async def test_manual_update_requires_device() -> None:
     """Do not select a device or perform a poll as a side effect."""
     api = Mock(device=None, _get_device_infos_request=AsyncMock())
-    with pytest.raises(PyGruenbeckCloudError, match="No device selected"):
+    with pytest.raises(ClientStateError, match="No device selected"):
         await cloud._GruenbeckCloudApi.read_manual_update(api)
     assert api.mock_calls == []
 

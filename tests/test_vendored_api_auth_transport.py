@@ -13,10 +13,10 @@ from yarl import URL
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud, pygruenbeck_cloud
 from custom_components.gruenbeck_cloud.api.const import API_HOST, API_SCHEME
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ConnectionFailure,
+    ResponseError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import GruenbeckAuthToken
 
@@ -90,21 +90,25 @@ async def test_login_rejected(
         side_effect=[f"var SETTINGS = {json.dumps(settings)};", {"status": "400"}]
     )
     monkeypatch.setattr(client, "_http_request", request)
-    assert await client.login() is False
+    with pytest.raises(AuthenticationError):
+        await client.login()
     assert client._auth_token is None
     assert request.await_count == 2
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("body", [{}, "no settings", "var SETTINGS = invalid;"])
+@pytest.mark.parametrize(
+    "body", [{}, "no settings", "var SETTINGS = invalid;", "var SETTINGS = {};"]
+)
 async def test_login_rejects_invalid_settings(
     client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, body: object
 ) -> None:
     """Reject non-HTML or malformed settings rather than proceeding to login."""
     request = AsyncMock(return_value=body)
     monkeypatch.setattr(client, "_http_request", request)
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError) as exc:
         await client.login()
+    assert exc.value.__suppress_context__ or exc.value.__context__ is None
     request.assert_awaited_once()
     assert client._auth_token is None
 
@@ -158,7 +162,7 @@ async def test_refreshes_token(
 @pytest.mark.asyncio
 async def test_refresh_without_token(client: PyGruenbeckCloud) -> None:
     """Reject a refresh without authentication before entering the transport."""
-    with pytest.raises(PyGruenbeckCloudMissingAuthTokenError):
+    with pytest.raises(AuthenticationError):
         await client._refresh_web_token()
 
 
@@ -170,7 +174,7 @@ async def test_refresh_invalid_response(
     old = _token(-1)
     client._auth_token = old
     monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=[]))
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await client._get_web_access_token()
     assert client._auth_token is old
     assert old.access_token == "old-access"
@@ -212,7 +216,7 @@ async def test_http_text_fallback_and_cookies(client: PyGruenbeckCloud) -> None:
 async def test_http_rejects_scalar(client: PyGruenbeckCloud, value: object) -> None:
     """Reject scalar JSON values even if the HTTP status is successful."""
     client.session = _session(_response(value))
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await client._http_request(url=_URL, headers={})
 
 
@@ -223,7 +227,7 @@ async def test_http_rejects_unexpected_status(
 ) -> None:
     """Retain HTTP failures rather than treating an error body as device data."""
     client.session = _session(_response({}, status))
-    with pytest.raises(PyGruenbeckCloudResponseStatusError):
+    with pytest.raises(ResponseStatusError):
         await client._http_request(url=_URL, headers={})
     assert client._response_log[-1]["resp_status"] == str(status)
 
@@ -260,7 +264,7 @@ async def test_http_connection_error(client: PyGruenbeckCloud) -> None:
     error = ServerDisconnectedError("test-error")
     response.json.side_effect = error
     client.session = _session(response)
-    with pytest.raises(PyGruenbeckCloudConnectionError) as exc:
+    with pytest.raises(ConnectionFailure) as exc:
         await client._http_request(url=_URL, headers={})
     assert exc.value.__cause__ is None
     assert exc.value.__suppress_context__
@@ -300,3 +304,43 @@ async def test_http_session_ownership(
     else:
         factory.assert_not_called()
         session.close.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_malformed_login_token_is_response_error(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Distinguish a malformed token response from rejected credentials."""
+    monkeypatch.setattr(
+        client, "_login_step1", AsyncMock(return_value={"tenant": "test"})
+    )
+    monkeypatch.setattr(client, "_login_step2", AsyncMock(return_value=None))
+    monkeypatch.setattr(client, "_login_step3", AsyncMock(return_value="test-code"))
+    exchange = AsyncMock(return_value={"access_token": "synthetic-private"})
+    monkeypatch.setattr(client, "_login_step4", exchange)
+    with pytest.raises(ResponseError) as exc:
+        await client.login()
+    assert "synthetic-private" not in str(exc.value)
+    assert exc.value.__suppress_context__
+    exchange.assert_awaited_once()
+    assert client._auth_token is None
+
+
+@pytest.mark.asyncio
+async def test_missing_authorization_code_is_response_error(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject malformed authorization responses without leaking their content."""
+    settings = {
+        "tenant": "/test",
+        "csrf_token": "csrf",
+        "transId": "id",
+        "policy": "policy",
+    }
+    request = AsyncMock(return_value="synthetic-private")
+    monkeypatch.setattr(client, "_http_request", request)
+    with pytest.raises(ResponseError) as exc:
+        await client._login_step3(settings)
+    assert "synthetic-private" not in str(exc.value)
+    assert exc.value.__suppress_context__
+    request.assert_awaited_once()

@@ -17,9 +17,9 @@ from custom_components.gruenbeck_cloud.api.const import (
     PARAM_NAME_USERNAME,
 )
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudUpdateParameterError,
+    ClientStateError,
+    ParameterWriteError,
+    ResponseError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
 from custom_components.gruenbeck_cloud.api_debug import diagnostic_record
@@ -137,7 +137,7 @@ async def test_discovery_invalid_type(
 ) -> None:
     """Reject non-list discovery payloads."""
     monkeypatch.setattr(client, "_http_request", AsyncMock(return_value={}))
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await client.get_devices()
 
 
@@ -150,7 +150,7 @@ async def test_device_details_invalid_response(
     device = _device()
     await client.set_device(device, init=False)
     monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=body))
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await client.get_device_infos()
     assert client.device is device
 
@@ -171,7 +171,7 @@ async def test_device_details_invalid_response(
 )
 async def test_requires_device_selection(client: PyGruenbeckCloud, method: str) -> None:
     """Fail before calling the transport when no device is selected."""
-    with pytest.raises(PyGruenbeckCloudError):
+    with pytest.raises(ClientStateError):
         await getattr(client, method)()
 
 
@@ -306,7 +306,7 @@ async def test_parameter_write_invalid_is_atomic(
     token = AsyncMock()
     monkeypatch.setattr(client, "_get_web_access_token", token)
     original = device.parameters
-    with pytest.raises(PyGruenbeckCloudUpdateParameterError):
+    with pytest.raises(ParameterWriteError):
         await client.update_device_infos_parameters(
             {"raw_water_hardness": 21, key: value}
         )
@@ -347,8 +347,8 @@ async def test_parameter_write_noop_and_clear_slot(
 @pytest.mark.parametrize(
     ("body", "error"),
     [
-        ([], PyGruenbeckCloudResponseError),
-        ({"error": {"type": "test-rejected"}}, PyGruenbeckCloudUpdateParameterError),
+        ([], ResponseError),
+        ({"error": {"type": "test-rejected"}}, ParameterWriteError),
     ],
 )
 async def test_parameter_write_rejected(
@@ -413,7 +413,7 @@ async def test_invalid_measurement_or_parameter_response(
     await client.set_device(device, init=False)
     before = deepcopy(device.parameters)
     monkeypatch.setattr(client, "_http_request", AsyncMock(return_value=body))
-    with pytest.raises(PyGruenbeckCloudResponseError):
+    with pytest.raises(ResponseError):
         await getattr(client, method)()
     assert device.parameters == before
     assert device.water is None

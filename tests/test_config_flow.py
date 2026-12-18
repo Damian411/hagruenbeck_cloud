@@ -12,11 +12,12 @@ import voluptuous as vol
 from custom_components.gruenbeck_cloud import config_flow as flows
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudConnectionError,
-    PyGruenbeckCloudError,
-    PyGruenbeckCloudMissingAuthTokenError,
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ClientStateError,
+    ConnectionFailure,
+    RequestTimeoutError,
+    ResponseError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.const import (
     CONF_ALARM_NOTIFICATIONS,
@@ -52,7 +53,7 @@ def flow() -> flows.ConfigFlow:
 def api(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """Replace only the cloud boundary, not the integration's flow methods."""
     api = Mock(
-        login=AsyncMock(return_value=True),
+        login=AsyncMock(return_value=None),
         get_devices=AsyncMock(),
         close=AsyncMock(),
     )
@@ -128,7 +129,7 @@ async def test_login_errors(
     expected: str,
 ) -> None:
     """Expose stable, translated errors for login and device discovery failures."""
-    api.login.return_value = login_ok
+    api.login.side_effect = None if login_ok else AuthenticationError
     api.get_devices.return_value = []
     api.get_devices.side_effect = failure
     result = await flow.async_step_user(CREDENTIALS.copy())
@@ -237,15 +238,16 @@ async def test_options_preserve_existing_settings(mode: str, minutes: str) -> No
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (PyGruenbeckCloudConnectionError, "cannot_connect"),
-        (PyGruenbeckCloudError, "cannot_connect"),
-        (PyGruenbeckCloudResponseError, "cannot_connect"),
-        (PyGruenbeckCloudResponseStatusError, "cannot_connect"),
+        (ConnectionFailure, "cannot_connect"),
+        (RequestTimeoutError, "cannot_connect_timeout"),
+        (ClientStateError, "cannot_connect"),
+        (ResponseError, "cannot_connect"),
+        (ResponseStatusError, "cannot_connect"),
         (ClientError, "cannot_connect"),
         (ValidationError, "cannot_connect"),
         (ValueError, "cannot_connect"),
         (TimeoutError, "cannot_connect_timeout"),
-        (PyGruenbeckCloudMissingAuthTokenError, "invalid_auth"),
+        (AuthenticationError, "invalid_auth"),
         (RuntimeError, "unknown"),
     ],
 )
@@ -319,7 +321,7 @@ async def test_cleanup_error_preserves_primary_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Do not mask the primary failure or report success after failed cleanup."""
-    api.login.return_value = login_ok
+    api.login.side_effect = None if login_ok else AuthenticationError
     api.get_devices.return_value = [Mock(id="device", serial_number="serial")]
     api.get_devices.side_effect = discovery_error
     api.close.side_effect = RuntimeError("synthetic-cleanup-secret")
@@ -339,7 +341,13 @@ async def test_real_library_owned_http_session_closed(
     """Use a real aiohttp session and the pinned client's actual close method."""
     client = PyGruenbeckCloud(username="test-user", password="test-password")
     device = Mock(id="device", serial_number="serial")
-    monkeypatch.setattr(client, "login", AsyncMock(return_value=login_ok))
+    monkeypatch.setattr(
+        client,
+        "login",
+        AsyncMock(
+            return_value=None, side_effect=None if login_ok else AuthenticationError
+        ),
+    )
     monkeypatch.setattr(client, "get_devices", AsyncMock(return_value=[device]))
     monkeypatch.setattr(flows, "PyGruenbeckCloud", Mock(return_value=client))
     # Model the session ownership established by the library's HTTP request.
@@ -399,7 +407,7 @@ async def test_reauth_schedules_only_one_reload(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [PyGruenbeckCloudConnectionError, RuntimeError])
+@pytest.mark.parametrize("error", [ConnectionFailure, RuntimeError])
 async def test_reauth_failure_preserves_credentials(
     flow: flows.ConfigFlow,
     api: Mock,

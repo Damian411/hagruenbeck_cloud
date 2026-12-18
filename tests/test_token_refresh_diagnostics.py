@@ -14,8 +14,9 @@ from custom_components.gruenbeck_cloud import (
 )
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.exceptions import (
-    PyGruenbeckCloudResponseError,
-    PyGruenbeckCloudResponseStatusError,
+    AuthenticationError,
+    ResponseError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import GruenbeckAuthToken
 from custom_components.gruenbeck_cloud.auth_diagnostics import DiagnosticGruenbeckCloud
@@ -115,9 +116,9 @@ async def test_token_refresh_diagnostics(
 @pytest.mark.parametrize(
     ("status", "payload", "error_type"),
     [
-        (401, {"error": "secret-rejected"}, PyGruenbeckCloudResponseStatusError),
-        (200, [], PyGruenbeckCloudResponseError),
-        (200, {}, PyGruenbeckCloudResponseError),
+        (401, {"error": "secret-rejected"}, ResponseStatusError),
+        (200, [], ResponseError),
+        (200, {}, ResponseError),
     ],
 )
 async def test_refresh_response_failure(
@@ -148,7 +149,7 @@ async def test_refresh_response_failure(
     ("error_type", "status"),
     [
         (TimeoutError, "failed"),
-        (PyGruenbeckCloudResponseError, "failed"),
+        (ResponseError, "failed"),
         (asyncio.CancelledError, "cancelled"),
     ],
 )
@@ -202,7 +203,12 @@ async def test_login_diagnostics(
         api, "_login_step1", AsyncMock(return_value={"tenant": "/secret-tenant"})
     )
     monkeypatch.setattr(
-        api, "_login_step2", AsyncMock(return_value=outcome != "rejected")
+        api,
+        "_login_step2",
+        AsyncMock(
+            return_value=None,
+            side_effect=AuthenticationError if outcome == "rejected" else None,
+        ),
     )
     monkeypatch.setattr(api, "_login_step3", AsyncMock(return_value="secret-code"))
     request = AsyncMock(
@@ -211,10 +217,13 @@ async def test_login_diagnostics(
     monkeypatch.setattr(api, "_http_request", request)
     with caplog.at_level(logging.DEBUG, logger=_LOGGER):
         if outcome == "invalid_exchange":
-            with pytest.raises(PyGruenbeckCloudResponseError):
+            with pytest.raises(ResponseError):
+                await api.login()
+        elif outcome == "rejected":
+            with pytest.raises(AuthenticationError):
                 await api.login()
         else:
-            assert await api.login() is (outcome == "accepted")
+            await api.login()
     _assert_status(caplog, "cloud login", "started")
     _assert_status(
         caplog, "cloud login", "succeeded" if outcome == "accepted" else "failed"
@@ -249,7 +258,7 @@ async def test_websocket_token_diagnostics(
     monkeypatch.setattr(api, "_http_request", request)
     with caplog.at_level(logging.DEBUG, logger=_LOGGER):
         if failure_step:
-            with pytest.raises(PyGruenbeckCloudResponseError):
+            with pytest.raises(ResponseError):
                 await api._get_ws_tokens()
         else:
             assert await api._get_ws_tokens() == [

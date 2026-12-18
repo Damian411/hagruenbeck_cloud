@@ -33,9 +33,9 @@ async def _observe_auth(label: str, operation: Awaitable[_T]) -> _T:
 class DiagnosticGruenbeckCloud(PyGruenbeckCloud):
     """Observe the existing authentication flow, not ordinary token reuse."""
 
-    async def login(self) -> bool:
+    async def login(self) -> None:
         """Report initial login or reauthentication, including rejected login."""
-        return await _observe_auth("cloud login", super().login())
+        await _observe_auth("cloud login", super().login())
 
     async def _login_step4(
         self, auth_data: dict[str, str], code: str, code_verifier: str
