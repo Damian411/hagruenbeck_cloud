@@ -294,7 +294,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
     ) -> None:
         """Initialize Coordinator."""
         self.config_entry = config_entry
-        self._device_id = config_entry.data[CONF_DEVICE_ID]
+        self._device_id = config_entry.data.get(CONF_DEVICE_ID)
         self.http_only = bool(config_entry.options.get(CONF_HTTP_ONLY, False))
         minutes = resolve_poll_minutes(config_entry.options.get(CONF_POLL_MINUTES))
         self._poll_interval = timedelta(minutes=minutes)
@@ -683,10 +683,24 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
         started = monotonic()
         try:
-            if not self.api.device:
+            if self.api.device is None:
                 debug_snapshot("poll start", lambda: "device selection required")
-                await self.api.set_device_from_id(self._device_id)
-            device = await self.api.get_device_infos()
+                if not self._device_id:
+                    raise UpdateFailed("No configured device ID")
+                try:
+                    selected = await self.api.set_device_from_id(self._device_id)
+                except PyGruenbeckCloudError:
+                    raise UpdateFailed(
+                        "Unable to initialize configured device"
+                    ) from None
+                if not selected:
+                    raise UpdateFailed("Configured device not found")
+                # Selection already retrieves and decodes the device details.
+                device = self.api.device
+                if device is None:
+                    raise UpdateFailed("Configured device details unavailable")
+            else:
+                device = await self.api.get_device_infos()
             self._async_sync_alarm_notification(device)
             now = monotonic()
             today = dt_util.now().date()
@@ -745,6 +759,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             raise ConfigEntryAuthFailed(
                 "Authentication with Grünbeck Cloud failed"
             ) from err
+        except UpdateFailed as err:
+            self._debug_poll_failure(started, err)
+            if not self.http_only:
+                await self._realtime_session.reset()
+            raise
         except (
             IndexError,
             KeyError,
