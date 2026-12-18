@@ -57,8 +57,11 @@ async def test_setup_entry(
         )
     else:
         hass.config_entries.async_update_entry.assert_not_called()
-    hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(
-        entry, integration.PLATFORMS
+    forward = hass.config_entries.async_forward_entry_setups
+    assert forward.await_count == len(integration.PLATFORMS)
+    forward.assert_has_awaits(
+        [call(entry, [platform]) for platform in integration.PLATFORMS],
+        any_order=True,
     )
     entry.add_update_listener.assert_called_once_with(integration.async_reload_entry)
     entry.async_on_unload.assert_called_once_with(
