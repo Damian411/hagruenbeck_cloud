@@ -2,14 +2,15 @@
 
 import asyncio
 import importlib.util
-import sys
 from pathlib import Path
+import sys
 from types import SimpleNamespace
+from typing import Any
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 
-def load_integration():
+def load_integration() -> Any:
     """Load the real setup and service modules with local dependency doubles."""
     package = "custom_components.gruenbeck_cloud"
     core = MagicMock()
@@ -20,10 +21,13 @@ def load_integration():
         "homeassistant.const": MagicMock(),
         "homeassistant.config_entries": MagicMock(),
         package + ".const": MagicMock(DOMAIN="gruenbeck_cloud"),
-        package + ".coordinator": SimpleNamespace(GruenbeckCloudCoordinator=Coordinator),
+        package + ".coordinator": SimpleNamespace(
+            GruenbeckCloudCoordinator=Coordinator
+        ),
     }
     path = Path(__file__).resolve().parents[1] / "custom_components" / "gruenbeck_cloud"
     spec = importlib.util.spec_from_file_location(package, path / "__init__.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {**dependencies, package: module}):
         sys.modules.pop(package + ".services", None)
@@ -34,52 +38,70 @@ def load_integration():
 class Coordinator:
     """Stand-in for the cloud client."""
 
+    service_change_settings = None
+    service_regenerate = None
+    service_get_device_salt_measurements = None
+    service_get_device_water_measurements = None
+
 
 integration = load_integration()
 
 
 class SetupRollbackTests(IsolatedAsyncioTestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.entry = Mock(entry_id="new", options={}, unique_id="id")
         self.entries = {"existing": Mock()}
         self.hass = Mock(data={integration.DOMAIN: self.entries})
         self.manager = self.hass.config_entries
         self.manager.async_forward_entry_setups = AsyncMock(return_value=None)
         self.manager.async_unload_platforms = AsyncMock(return_value=True)
-        self.coordinator = Mock()
-        self.coordinator.__class__ = Coordinator
+        self.coordinator = Mock(spec=Coordinator)
         self.coordinator.async_config_entry_first_refresh = AsyncMock()
         self.coordinator.disconnect = AsyncMock()
-        self.services = {}
+        self.services: dict[str, SimpleNamespace] = {}
         registry = self.hass.services
-        registry.async_services_for_domain.side_effect = lambda domain: self.services.copy()
+        registry.async_services_for_domain.side_effect = (
+            lambda domain: self.services.copy()
+        )
         registry.async_register.side_effect = self.register
         registry.async_remove.side_effect = lambda domain, name: self.services.pop(name)
 
-    def register(self, domain, name, handler, schema=None, supports_response=None):
+    def register(
+        self,
+        domain: str,
+        name: str,
+        handler: Any,
+        schema: Any = None,
+        supports_response: Any = None,
+    ) -> None:
         self.services[name] = SimpleNamespace(
-            job=SimpleNamespace(target=handler), schema=schema,
+            job=SimpleNamespace(target=handler),
+            schema=schema,
             supports_response=supports_response,
         )
 
-    async def setup_entry(self):
-        with patch.object(integration, "GruenbeckCloudCoordinator", return_value=self.coordinator):
+    async def setup_entry(self) -> Any:
+        with patch.object(
+            integration, "GruenbeckCloudCoordinator", return_value=self.coordinator
+        ):
             return await integration.async_setup_entry(self.hass, self.entry)
 
-    def assert_clean(self):
+    def assert_clean(self) -> None:
         self.coordinator.disconnect.assert_awaited_once()
         self.assertEqual(list(self.entries), ["existing"])
         self.entries["existing"].disconnect.assert_not_called()
         self.hass.async_create_task.assert_not_called()
 
-    async def test_cancel_refresh(self):
-        self.coordinator.async_config_entry_first_refresh.side_effect = asyncio.CancelledError
+    async def test_cancel_refresh(self) -> None:
+        self.coordinator.async_config_entry_first_refresh.side_effect = (
+            asyncio.CancelledError
+        )
         with self.assertRaises(asyncio.CancelledError):
             await self.setup_entry()
         self.manager.async_unload_platforms.assert_not_called()
         self.assert_clean()
 
-    async def test_platform_failure_preserves_error(self):
+    async def test_platform_failure_preserves_error(self) -> None:
         forward = self.manager.async_forward_entry_setups
         forward.side_effect = RuntimeError("forward")
         self.manager.async_unload_platforms.side_effect = RuntimeError("unload")
@@ -88,10 +110,10 @@ class SetupRollbackTests(IsolatedAsyncioTestCase):
             await self.setup_entry()
         self.assert_clean()
 
-    async def test_cancel_forward(self):
+    async def test_cancel_forward(self) -> None:
         started = asyncio.Event()
 
-        async def forward(entry, platforms):
+        async def forward(entry: Any, platforms: Any) -> None:
             started.set()
             await asyncio.Event().wait()
 
@@ -104,14 +126,14 @@ class SetupRollbackTests(IsolatedAsyncioTestCase):
         self.manager.async_unload_platforms.assert_awaited_once()
         self.assert_clean()
 
-    async def test_partial_registration(self):
+    async def test_partial_registration(self) -> None:
         integration.register_services(self.hass, Mock(entry_id="existing"))
         previous = {key: value.job.target for key, value in self.services.items()}
         missing = next(iter(previous))
         del self.services[missing], previous[missing]
         calls = 0
 
-        def register(*args, **kwargs):
+        def register(*args: Any, **kwargs: Any) -> None:
             nonlocal calls
             calls += 1
             if calls == 3:
@@ -124,8 +146,8 @@ class SetupRollbackTests(IsolatedAsyncioTestCase):
         self.assertEqual(previous, {k: v.job.target for k, v in self.services.items()})
         self.assert_clean()
 
-    async def test_options_changed_during_setup(self):
-        def change_options():
+    async def test_options_changed_during_setup(self) -> None:
+        def change_options() -> None:
             self.entry.options = {"changed": True}
 
         self.coordinator.async_config_entry_first_refresh.side_effect = change_options
@@ -135,7 +157,7 @@ class SetupRollbackTests(IsolatedAsyncioTestCase):
         await self.hass.async_create_task.call_args.args[0]
         self.manager.async_reload.assert_awaited_once_with("new")
 
-    async def test_success_and_unload(self):
+    async def test_success_and_unload(self) -> None:
         self.assertTrue(await self.setup_entry())
         self.assertEqual(len(self.services), 4)
         self.coordinator.disconnect.assert_not_called()

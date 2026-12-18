@@ -64,14 +64,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entries = hass.data.get(DOMAIN, {})
         if published and entries.get(entry.entry_id) is coordinator:
             try:
-                if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-                    _LOGGER.warning("Some platforms could not be unloaded during setup rollback")
+                if not await hass.config_entries.async_unload_platforms(
+                    entry, PLATFORMS
+                ):
+                    _LOGGER.warning(
+                        "Some platforms could not be unloaded during setup rollback"
+                    )
+            # Preserve the original setup failure even if cleanup fails.
+            # pylint: disable-next=broad-exception-caught
             except (Exception, asyncio.CancelledError):
                 _LOGGER.warning("Platform cleanup failed during setup rollback")
             if entries.get(entry.entry_id) is coordinator:
                 del entries[entry.entry_id]
         try:
             await coordinator.disconnect()
+        # Preserve the original setup failure even if cleanup fails.
+        # pylint: disable-next=broad-exception-caught
         except (Exception, asyncio.CancelledError):
             _LOGGER.warning("Coordinator cleanup failed during setup rollback")
         raise
