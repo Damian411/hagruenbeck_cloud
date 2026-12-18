@@ -38,10 +38,10 @@ def load_integration() -> Any:
 class Coordinator:
     """Stand-in for the cloud client."""
 
-    service_change_settings = None
-    service_regenerate = None
-    service_get_device_salt_measurements = None
-    service_get_device_water_measurements = None
+    service_change_settings: None = None
+    service_regenerate: None = None
+    service_get_device_salt_measurements: None = None
+    service_get_device_water_measurements: None = None
 
 
 integration = load_integration()
