@@ -35,7 +35,7 @@ async def test_interval_during_setup(
     monkeypatch.setattr(
         integration, "GruenbeckCloudCoordinator", Mock(return_value=coordinator)
     )
-    monkeypatch.setattr(integration, "register_services", Mock())
+    monkeypatch.setattr(integration, "async_setup_services", Mock())
     assert await integration.async_setup_entry(hass, entry)
     await asyncio.gather(*tasks)
     entry.add_update_listener.assert_called_once_with(integration.async_reload_entry)

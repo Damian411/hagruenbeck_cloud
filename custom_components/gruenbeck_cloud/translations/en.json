@@ -526,6 +526,10 @@
     "change_settings": {
       "description": "Changes the setting for the water softener.",
       "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select the device. Required when multiple devices are configured."
+        },
         "parameter": {
           "description": "Name of the parameter to change.",
           "name": "Parameter name"
@@ -539,15 +543,33 @@
     },
     "get_device_salt_measurements": {
       "description": "Returns a list with the salt measurement for each day, since startup",
-      "name": "Retrieve Salt measurements"
+      "name": "Retrieve Salt measurements",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select the device. Required when multiple devices are configured."
+        }
+      }
     },
     "get_device_water_measurements": {
       "description": "Returns a list with the water measurement for each day, since startup",
-      "name": "Retrieve Water measurements"
+      "name": "Retrieve Water measurements",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select the device. Required when multiple devices are configured."
+        }
+      }
     },
     "regenerate": {
       "description": "Starts a manual regeneration",
-      "name": "Manual regeneration"
+      "name": "Manual regeneration",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select the device. Required when multiple devices are configured."
+        }
+      }
     }
   },
   "selector": {
@@ -564,6 +586,14 @@
         "30": "30 minutes",
         "60": "60 minutes"
       }
+    }
+  },
+  "exceptions": {
+    "service_single_device": {
+      "message": "Select exactly one Grünbeck device."
+    },
+    "service_device_unavailable": {
+      "message": "The selected Grünbeck device is unavailable."
     }
   }
 }
