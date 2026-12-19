@@ -73,7 +73,11 @@ def _sync_debug_entities(
 
         hidden_by = entry.hidden_by
         disabled_by = entry.disabled_by
-        owned = entry.options.get(DOMAIN, {}).get(_DEBUG_DISABLED_OPTION) is True
+        domain_options = entry.options.get(DOMAIN)
+        owned = (
+            domain_options is not None
+            and domain_options.get(_DEBUG_DISABLED_OPTION) is True
+        )
         debug_disabled = owned and disabled_by == er.RegistryEntryDisabler.INTEGRATION
 
         if debug:
@@ -128,11 +132,12 @@ async def async_setup_entry(
         # New entries are registered disabled by default outside DEBUG. Record
         # ownership at creation, not when an existing INTEGRATION disable is seen.
         new_debug_disabled = {
-            entity.unique_id
+            unique_id
             for entity in entities
-            if not entity.entity_registry_enabled_default
+            if (unique_id := entity.unique_id) is not None
+            and not entity.entity_registry_enabled_default
             and not config_entry.pref_disable_new_entities
-            and registry.async_get_entity_id("button", DOMAIN, entity.unique_id) is None
+            and registry.async_get_entity_id("button", DOMAIN, unique_id) is None
         }
 
         if new_debug_disabled:
