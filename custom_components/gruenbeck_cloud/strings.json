@@ -323,7 +323,7 @@
         "name": "Calculated regeneration time"
       },
       "inspection_parameter": {
-        "name": "Inspection parameter (raw)"
+        "name": "Inspection interval"
       },
       "hygiene_interval_parameter": {
         "name": "Hygiene interval (raw)"
