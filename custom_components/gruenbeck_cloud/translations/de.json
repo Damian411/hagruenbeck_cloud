@@ -53,6 +53,10 @@
       "name": "Setzen von Einstellungen",
       "description": "Ändert die Einstellung an der Enthärtungsanlage.",
       "fields": {
+        "device_id": {
+          "name": "Anlage",
+          "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
+        },
         "parameter": {
           "name": "Paramentername",
           "description": "Name des zu ändernden Parameters."
@@ -65,15 +69,33 @@
     },
     "get_device_salt_measurements": {
       "name": "Abrufen der Salzverbrauchshistorie",
-      "description": "Gibt eine Liste mit der Salzverbrauchshistorie für jeden Tag seit dem Start zurück."
+      "description": "Gibt eine Liste mit der Salzverbrauchshistorie für jeden Tag seit dem Start zurück.",
+      "fields": {
+        "device_id": {
+          "name": "Anlage",
+          "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
+        }
+      }
     },
     "get_device_water_measurements": {
       "name": "Abrufen der Wasserverbrauchshistorie",
-      "description": "Gibt eine Liste mit der Wasserverbrauchshistorie für jeden Tag seit dem Start zurück."
+      "description": "Gibt eine Liste mit der Wasserverbrauchshistorie für jeden Tag seit dem Start zurück.",
+      "fields": {
+        "device_id": {
+          "name": "Anlage",
+          "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
+        }
+      }
     },
     "regenerate": {
       "name": "Manuelle Regeneration",
-      "description": "Startet die manuelle Regeneration"
+      "description": "Startet die manuelle Regeneration",
+      "fields": {
+        "device_id": {
+          "name": "Anlage",
+          "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
+        }
+      }
     }
   },
   "entity": {
@@ -564,6 +586,14 @@
         "30": "30 Minuten",
         "60": "60 Minuten"
       }
+    }
+  },
+  "exceptions": {
+    "service_single_device": {
+      "message": "Genau eine Grünbeck-Anlage auswählen."
+    },
+    "service_device_unavailable": {
+      "message": "Die ausgewählte Grünbeck-Anlage ist nicht verfügbar."
     }
   }
 }

@@ -7,12 +7,16 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
-from .services import register_services
+from .services import async_setup_services
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 # Supported Platforms
 PLATFORMS: list[Platform] = [
@@ -26,6 +30,12 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.TIME,
 ]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register actions once for the integration, independent of entry setup."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -59,7 +69,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         # Reload entry when its updated
         entry.async_on_unload(entry.add_update_listener(async_reload_entry))
-        register_services(hass, entry)
     except (Exception, asyncio.CancelledError):
         entries = hass.data.get(DOMAIN, {})
         if published and entries.get(entry.entry_id) is coordinator:
@@ -95,13 +104,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator: GruenbeckCloudCoordinator | None = hass.data[DOMAIN].pop(
+            entry.entry_id, None
+        )
 
         if isinstance(coordinator, GruenbeckCloudCoordinator):
             # Disconnect open connections
             await coordinator.disconnect()
-
-        del hass.data[DOMAIN][entry.entry_id]
 
     return unload_ok
 

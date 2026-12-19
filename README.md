@@ -154,10 +154,28 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 
 | Service                       | Description                                                           | Fields                                                                                                                                                                                                                      |
 |-------------------------------|-----------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| change_settings               | Changes the setting for the water softener.                           | `parameter`: The name of the parameter, check [pygruenbeck_cloud](https://github.com/p0l0/pygruenbeck_cloud?tab=readme-ov-file#available-configuration-parameter) for available parameter.<br/>`value`: New value to be set |
-| get_device_salt_measurements  | Returns a list with the salt measurement for each day, since startup  | None                                                                                                                                                                                                                        |
-| get_device_water_measurements | Returns a list with the water measurement for each day, since startup | None                                                                                                                                                                                                                        |
-| regenerate                    | Starts a manual regeneration                                          | None                                                                                                                                                                                                                        |
+| change_settings               | Changes the setting for the water softener.                           | `parameter`: The name of the parameter, check [pygruenbeck_cloud](https://github.com/p0l0/pygruenbeck_cloud?tab=readme-ov-file#available-configuration-parameter) for available parameter.<br/>`value`: New value to be set<br/>`device_id`: Optional device ID |
+| get_device_salt_measurements  | Returns a list with the salt measurement for each day, since startup  | `device_id`: Optional device ID                                                                                                                                                                                                                        |
+| get_device_water_measurements | Returns a list with the water measurement for each day, since startup | `device_id`: Optional device ID                                                                                                                                                                                                                        |
+| regenerate                    | Starts a manual regeneration                                          | `device_id`: Optional device ID                                                                                                                                                                                                                        |
+
+All four services accept an optional Home Assistant device registry ID
+(`device_id`, not the serial number or cloud ID). Select the Grünbeck device
+in the action editor or pass its ID under `data` in YAML. For example:
+
+```yaml
+action: gruenbeck_cloud.regenerate
+data:
+  device_id: "<Home Assistant device registry ID>"
+```
+
+With exactly one configured Grünbeck entry, omitting `device_id` remains
+supported. If multiple entries are configured (even if some are disabled,
+unloaded or temporarily unavailable), select exactly one device explicitly.
+Multiple, unknown, disabled, unavailable or ambiguous targets are rejected
+before any cloud request. Entity, area, floor and label targets are not
+supported. History actions still return the same response format for the
+selected device.
 
 For `change_settings`, use the Python parameter name (for example `buzzer`).
 Boolean settings accept native booleans, 0/1, or the strings

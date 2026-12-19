@@ -46,7 +46,8 @@ async def test_setup_entry(
     factory = Mock(return_value=coordinator)
     register = Mock()
     monkeypatch.setattr(integration, "GruenbeckCloudCoordinator", factory)
-    monkeypatch.setattr(integration, "register_services", register)
+    monkeypatch.setattr(integration, "async_setup_services", register)
+    assert await integration.async_setup(hass, {}) is True
     assert await integration.async_setup_entry(hass, entry) is True
     factory.assert_called_once_with(hass, config_entry=entry)
     coordinator.async_config_entry_first_refresh.assert_awaited_once_with()
@@ -67,7 +68,7 @@ async def test_setup_entry(
     entry.async_on_unload.assert_called_once_with(
         entry.add_update_listener.return_value
     )
-    register.assert_called_once_with(hass, entry)
+    register.assert_called_once_with(hass)
     coordinator.disconnect.assert_not_awaited()
 
 
@@ -89,7 +90,7 @@ async def test_failed_first_refresh(
     monkeypatch.setattr(
         integration, "GruenbeckCloudCoordinator", Mock(return_value=coordinator)
     )
-    monkeypatch.setattr(integration, "register_services", register)
+    monkeypatch.setattr(integration, "async_setup_services", register)
     with pytest.raises(error_type) as exc:
         await integration.async_setup_entry(hass, entry)
     assert exc.value is error

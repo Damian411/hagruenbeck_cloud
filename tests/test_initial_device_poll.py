@@ -169,7 +169,7 @@ async def test_initial_poll_failure(
         integration, "GruenbeckCloudCoordinator", Mock(return_value=coordinator)
     )
     register = Mock()
-    monkeypatch.setattr(integration, "register_services", register)
+    monkeypatch.setattr(integration, "async_setup_services", register)
     hass = Mock(data={})
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     entry = Mock(entry_id="entry", options={}, unique_id="serial")
