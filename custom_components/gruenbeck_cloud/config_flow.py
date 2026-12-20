@@ -279,7 +279,9 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
             if minutes is not None:
                 options = {**self._entry.options, **user_input}
                 options[CONF_POLL_MINUTES] = minutes
-                options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
+                options[CONF_HTTP_ONLY] = (
+                    options.pop("communication_mode") == "http_only"
+                )
                 return self.async_create_entry(title="", data=options)
             errors[CONF_POLL_MINUTES] = "invalid_poll_minutes"
         selected = resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES))
