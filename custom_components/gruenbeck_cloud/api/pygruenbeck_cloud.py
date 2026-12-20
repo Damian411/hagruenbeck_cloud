@@ -757,8 +757,8 @@ class PyGruenbeckCloud:
             use_cookies=use_cookies,
         )
 
-    async def refresh_sd(self) -> None:
-        """Send refresh SD for WS."""
+    async def refresh_sd(self) -> bool:
+        """Send refresh SD and report whether it returned device data."""
         if self.device is None:
             raise ClientStateError("You need to select a device first")
 
@@ -799,9 +799,17 @@ class PyGruenbeckCloud:
             use_cookies=use_cookies,
         )
 
-        # Sometimes we get an emtpy string and sometimes a JSON response
+        # Refresh can return an empty string, an empty object, or device data.
         if isinstance(response, dict):
             self.device.update_from_http_response(data=response)
+            return (
+                response.get("id", device.id) in (device.id, device.serial_number)
+                and any(
+                    key not in {"id", "isncu", "type", "iothub-enqueuedtime"}
+                    for key in response
+                )
+            )
+        return False
 
     async def leave_sd(self) -> None:
         """Send leave SD for WS."""

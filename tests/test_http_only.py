@@ -197,7 +197,7 @@ async def test_poll_paths(
         ),
         get_water_temperature=AsyncMock(return_value=-9.0),
         enter_sd=AsyncMock(),
-        refresh_sd=AsyncMock(),
+        refresh_sd=AsyncMock(return_value=False),
         realtime_off=AsyncMock(),
         leave_sd=AsyncMock(),
         connect=AsyncMock(),
@@ -233,9 +233,9 @@ async def test_poll_paths(
             call.get_device_infos(),
             call.get_device_infos_parameters(),
             call.refresh_sd(),
-            call.wait(5),
+            call.wait(10),
             call.refresh_sd(),
-            call.wait(1),
+            call.wait(5),
             call.get_http_realtime(device),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
@@ -286,7 +286,7 @@ async def test_history_schedule_and_no_websocket(
     api.get_device_water_measurements = AsyncMock(return_value=device)
     api.get_device_salt_measurements = AsyncMock(return_value=device)
     api.enter_sd = AsyncMock()
-    api.refresh_sd = AsyncMock()
+    api.refresh_sd = AsyncMock(return_value=False)
     api.realtime_off = AsyncMock()
     api.leave_sd = AsyncMock()
     api.connect = AsyncMock()
