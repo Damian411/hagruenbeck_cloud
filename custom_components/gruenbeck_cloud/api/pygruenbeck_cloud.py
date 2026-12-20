@@ -49,6 +49,7 @@ from .const import (
     API_WS_REQUEST_TIMEOUT,
     API_WS_SCHEME_WS,
     DEVICE_SERIES,
+    HTTP_REQUEST_TIMEOUT,
     LOGIN_CODE_CHALLENGE_CHARS,
     LOGIN_STEP1_SETTINGS_REGEX,
     PARAM_NAME_ACCESS_TOKEN,
@@ -84,8 +85,6 @@ from .parameter_writes import prepare_parameter_write
 class PyGruenbeckCloud:
     """Class for communicate with the Grünbeck cloud."""
 
-    session: ClientSession | None = None
-    _close_session: bool = False
     _ws_session: ClientSession | None = None
     _ws_client: ClientWebSocketResponse | None = None
     _auth_token: GruenbeckAuthToken | None = None
@@ -96,6 +95,9 @@ class PyGruenbeckCloud:
         self.logger = api_debug.API_LOGGER
         self._username = username
         self._password = password
+        # Lazily create an owned HTTP session unless one is supplied by the caller.
+        self.session: ClientSession | None = None
+        self._close_session = False
         self._token_renewal_lock = asyncio.Lock()
         self._reported_parameter_keys: frozenset[str] | None = None
 
@@ -117,6 +119,43 @@ class PyGruenbeckCloud:
     def _placeholder_to_values_str(const: str, values: dict[str, str]) -> str:
         """Convert placeholder from str to values in dict."""
         return const.format(**values)
+
+    async def _request_endpoint(
+        self,
+        endpoint: str,
+        values: dict[str, str],
+        *,
+        json_data: dict[str, Any] | None = None,
+    ) -> str | dict[Any, Any] | list[Any]:
+        """Build one configured HTTP request and execute it through the transport."""
+        spec = WEB_REQUESTS[endpoint]
+        url = URL.build(
+            scheme=spec["scheme"],
+            host=spec["host"],
+            port=spec["port"],
+            path=self._placeholder_to_values_str(spec["path"], values),
+            query=self._placeholder_to_values_dict(spec["query_params"], values),
+        )
+        headers = self._placeholder_to_values_dict(spec["headers"], values)
+        # JSON commands use either the configured body or a validated write payload.
+        # Form bodies must stay form-encoded; None must stay distinct from {}.
+        data = spec["data"]
+        if spec["json_data"]:
+            if json_data is None:
+                json_data = data.copy()
+            data = None
+        elif data is not None:
+            data = self._placeholder_to_values_dict(data, values)
+
+        return await self._http_request(
+            url=url,
+            headers=headers,
+            method=spec["method"],
+            data=data,
+            json_data=json_data,
+            use_cookies=spec["use_cookies"],
+            expected_status_codes=spec.get("expected_status_codes"),
+        )
 
     @staticmethod
     async def _get_code_challenge() -> list[str]:
@@ -174,33 +213,12 @@ class PyGruenbeckCloud:
             raise ResponseError("Invalid login token response") from None
 
     async def _login_step1(self, code_challenge: str) -> dict[str, str]:
-        scheme = WEB_REQUESTS["login_step_1"]["scheme"]
-        host = WEB_REQUESTS["login_step_1"]["host"]
-        port = WEB_REQUESTS["login_step_1"]["port"]
-        use_cookies = WEB_REQUESTS["login_step_1"]["use_cookies"]
-
-        headers = WEB_REQUESTS["login_step_1"]["headers"]
-        path = WEB_REQUESTS["login_step_1"]["path"]
-        method = WEB_REQUESTS["login_step_1"]["method"]
-        data = WEB_REQUESTS["login_step_1"]["data"]
-
-        query = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_1"]["query_params"],
-            {PARAM_NAME_CODE_CHALLENGE: code_challenge},
-        )
-
-        # If we already have cookies, we will get a 302 and our code_challenge will not
-        # match, that's why we need to clear our cookies
+        # Existing cookies can trigger a redirect with a mismatched PKCE challenge.
         if self.session and self.session.cookie_jar:
             self.session.cookie_jar.clear()
 
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
+        response = await self._request_endpoint(
+            "login_step_1", {PARAM_NAME_CODE_CHALLENGE: code_challenge}
         )
         if not isinstance(response, str):
             raise ResponseError("Incorrect cloud response")
@@ -232,46 +250,16 @@ class PyGruenbeckCloud:
             raise ResponseError("Invalid login settings") from None
 
     async def _login_step2(self, auth_data: dict[str, str]) -> None:
-        scheme = WEB_REQUESTS["login_step_2"]["scheme"]
-        host = WEB_REQUESTS["login_step_2"]["host"]
-        port = WEB_REQUESTS["login_step_2"]["port"]
-        use_cookies = WEB_REQUESTS["login_step_2"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_2"]["headers"],
-            {PARAM_NAME_CSRF_TOKEN: auth_data["csrf_token"]},
-        )
-
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["login_step_2"]["path"],
-            {PARAM_NAME_TENANT: auth_data["tenant"]},
-        )
-
-        data = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_2"]["data"],
+        response = await self._request_endpoint(
+            "login_step_2",
             {
+                PARAM_NAME_CSRF_TOKEN: auth_data["csrf_token"],
+                PARAM_NAME_TENANT: auth_data["tenant"],
                 PARAM_NAME_USERNAME: self._username,
                 PARAM_NAME_PASSWORD: self._password,
-            },
-        )
-
-        method = WEB_REQUESTS["login_step_2"]["method"]
-
-        query = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_2"]["query_params"],
-            {
                 PARAM_NAME_TRANS_ID: auth_data["transId"],
                 PARAM_NAME_POLICY: auth_data["policy"],
             },
-        )
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
         )
 
         if isinstance(response, str):
@@ -288,38 +276,14 @@ class PyGruenbeckCloud:
         raise ResponseError("Unexpected login response")
 
     async def _login_step3(self, auth_data: dict[str, str]) -> str:
-        scheme = WEB_REQUESTS["login_step_3"]["scheme"]
-        host = WEB_REQUESTS["login_step_3"]["host"]
-        port = WEB_REQUESTS["login_step_3"]["port"]
-        use_cookies = WEB_REQUESTS["login_step_3"]["use_cookies"]
-
-        headers = WEB_REQUESTS["login_step_3"]["headers"]
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["login_step_3"]["path"],
-            {PARAM_NAME_TENANT: auth_data["tenant"]},
-        )
-        method = WEB_REQUESTS["login_step_3"]["method"]
-        data = WEB_REQUESTS["login_step_3"]["data"]
-
-        query = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_3"]["query_params"],
+        response = await self._request_endpoint(
+            "login_step_3",
             {
+                PARAM_NAME_TENANT: auth_data["tenant"],
                 PARAM_NAME_CSRF_TOKEN: auth_data["csrf_token"],
                 PARAM_NAME_TRANS_ID: auth_data["transId"],
                 PARAM_NAME_POLICY: auth_data["policy"],
             },
-        )
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        # @TODO - expected_status_codes and allow_redirects can also come from CONST!
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            expected_status_codes=[aiohttp.http.HTTPStatus.FOUND],
-            allow_redirects=False,
-            use_cookies=use_cookies,
         )
 
         if not isinstance(response, str):
@@ -335,30 +299,13 @@ class PyGruenbeckCloud:
     async def _login_step4(
         self, auth_data: dict[str, str], code: str, code_verifier: str
     ) -> dict[str, Any]:
-        scheme = WEB_REQUESTS["login_step_4"]["scheme"]
-        host = WEB_REQUESTS["login_step_4"]["host"]
-        port = WEB_REQUESTS["login_step_4"]["port"]
-        use_cookies = WEB_REQUESTS["login_step_4"]["use_cookies"]
-
-        headers = WEB_REQUESTS["login_step_4"]["headers"]
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["login_step_4"]["path"],
-            {PARAM_NAME_TENANT: auth_data["tenant"]},
-        )
-        method = WEB_REQUESTS["login_step_4"]["method"]
-        data = self._placeholder_to_values_dict(
-            WEB_REQUESTS["login_step_4"]["data"],
-            {PARAM_NAME_CODE: code, PARAM_NAME_CODE_VERIFIER: code_verifier},
-        )
-        query = WEB_REQUESTS["login_step_4"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
+        response = await self._request_endpoint(
+            "login_step_4",
+            {
+                PARAM_NAME_TENANT: auth_data["tenant"],
+                PARAM_NAME_CODE: code,
+                PARAM_NAME_CODE_VERIFIER: code_verifier,
+            },
         )
 
         if not isinstance(response, dict):
@@ -371,33 +318,12 @@ class PyGruenbeckCloud:
         if not isinstance(self._auth_token, GruenbeckAuthToken):
             raise AuthenticationError("Cannot refresh, missing Auth Token.")
 
-        scheme = WEB_REQUESTS["web_token_refresh"]["scheme"]
-        host = WEB_REQUESTS["web_token_refresh"]["host"]
-        port = WEB_REQUESTS["web_token_refresh"]["port"]
-        use_cookies = WEB_REQUESTS["web_token_refresh"]["use_cookies"]
-
-        headers = WEB_REQUESTS["web_token_refresh"]["headers"]
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["web_token_refresh"]["path"],
-            {PARAM_NAME_TENANT: self._auth_token.tenant},
-        )
-        method = WEB_REQUESTS["web_token_refresh"]["method"]
-        data = self._placeholder_to_values_dict(
-            WEB_REQUESTS["web_token_refresh"]["data"],
+        response = await self._request_endpoint(
+            "web_token_refresh",
             {
+                PARAM_NAME_TENANT: self._auth_token.tenant,
                 PARAM_NAME_REFRESH_TOKEN: self._auth_token.refresh_token,
             },
-        )
-        query = WEB_REQUESTS["web_token_refresh"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
-            expected_status_codes=[aiohttp.http.HTTPStatus.OK, aiohttp.http.HTTPStatus.BAD_REQUEST],
         )
         if not isinstance(response, dict):
             raise ResponseError("Invalid token refresh response")
@@ -427,29 +353,8 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["get_devices"]["scheme"]
-        host = WEB_REQUESTS["get_devices"]["host"]
-        port = WEB_REQUESTS["get_devices"]["port"]
-        use_cookies = WEB_REQUESTS["get_devices"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["get_devices"]["headers"],
-            {
-                PARAM_NAME_ACCESS_TOKEN: token,
-            },
-        )
-        path = WEB_REQUESTS["get_devices"]["path"]
-        method = WEB_REQUESTS["get_devices"]["method"]
-        data = WEB_REQUESTS["get_devices"]["data"]
-        query = WEB_REQUESTS["get_devices"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
+        response = await self._request_endpoint(
+            "get_devices", {PARAM_NAME_ACCESS_TOKEN: token}
         )
 
         if not isinstance(response, list):
@@ -572,35 +477,13 @@ class PyGruenbeckCloud:
         """Get Device Infos from API."""
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["get_device_infos_request"]["scheme"]
-        host = WEB_REQUESTS["get_device_infos_request"]["host"]
-        port = WEB_REQUESTS["get_device_infos_request"]["port"]
-        use_cookies = WEB_REQUESTS["get_device_infos_request"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["get_device_infos_request"]["headers"],
+        response = await self._request_endpoint(
+            "get_device_infos_request",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
-            },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["get_device_infos_request"]["path"],
-            {
                 PARAM_NAME_DEVICE_ID: device.id,
                 PARAM_NAME_ENDPOINT: endpoint,
             },
-        )
-        method = WEB_REQUESTS["get_device_infos_request"]["method"]
-        data = WEB_REQUESTS["get_device_infos_request"]["data"]
-        query = WEB_REQUESTS["get_device_infos_request"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
         )
 
         return response
@@ -621,37 +504,13 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["update_device_parameter"]["scheme"]
-        host = WEB_REQUESTS["update_device_parameter"]["host"]
-        port = WEB_REQUESTS["update_device_parameter"]["port"]
-        use_cookies = WEB_REQUESTS["update_device_parameter"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["update_device_parameter"]["headers"],
+        response = await self._request_endpoint(
+            "update_device_parameter",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
-            },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["update_device_parameter"]["path"],
-            {
                 PARAM_NAME_DEVICE_ID: self.device.id,
             },
-        )
-        method = WEB_REQUESTS["update_device_parameter"]["method"]
-        query = WEB_REQUESTS["update_device_parameter"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
             json_data=json_data,
-            use_cookies=use_cookies,
-            expected_status_codes=[
-                aiohttp.http.HTTPStatus.OK,
-                aiohttp.http.HTTPStatus.INTERNAL_SERVER_ERROR,
-            ],
         )
         if not isinstance(response, dict):
             raise ResponseError("Incorrect cloud response")
@@ -677,38 +536,12 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["regenerate"]["scheme"]
-        host = WEB_REQUESTS["regenerate"]["host"]
-        port = WEB_REQUESTS["regenerate"]["port"]
-        use_cookies = WEB_REQUESTS["regenerate"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["regenerate"]["headers"],
+        await self._request_endpoint(
+            "regenerate",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
-            },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["regenerate"]["path"],
-            {
                 PARAM_NAME_DEVICE_ID: self.device.id,
             },
-        )
-        method = WEB_REQUESTS["regenerate"]["method"]
-        data = WEB_REQUESTS["regenerate"]["data"]
-        query = WEB_REQUESTS["regenerate"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            json_data=data,
-            use_cookies=use_cookies,
-            expected_status_codes=[
-                aiohttp.http.HTTPStatus.ACCEPTED,
-                aiohttp.http.HTTPStatus.OK,
-            ],
         )
 
         return self.device
@@ -724,37 +557,12 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["enter_sd"]["scheme"]
-        host = WEB_REQUESTS["enter_sd"]["host"]
-        port = WEB_REQUESTS["enter_sd"]["port"]
-        use_cookies = WEB_REQUESTS["enter_sd"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["enter_sd"]["headers"],
+        await self._request_endpoint(
+            "enter_sd",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
+                PARAM_NAME_DEVICE_ID: device.id,
             },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["enter_sd"]["path"],
-            {PARAM_NAME_DEVICE_ID: device.id},
-        )
-        method = WEB_REQUESTS["enter_sd"]["method"]
-        data = WEB_REQUESTS["enter_sd"]["data"]
-        query = WEB_REQUESTS["enter_sd"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        # @TODO - expected_status_codes and allow_redirects can also come from CONST!
-        await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            expected_status_codes=[
-                aiohttp.http.HTTPStatus.ACCEPTED,
-                aiohttp.http.HTTPStatus.OK,
-            ],
-            use_cookies=use_cookies,
         )
 
     async def refresh_sd(self) -> bool:
@@ -766,37 +574,12 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["refresh_sd"]["scheme"]
-        host = WEB_REQUESTS["refresh_sd"]["host"]
-        port = WEB_REQUESTS["refresh_sd"]["port"]
-        use_cookies = WEB_REQUESTS["refresh_sd"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["refresh_sd"]["headers"],
+        response = await self._request_endpoint(
+            "refresh_sd",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
+                PARAM_NAME_DEVICE_ID: device.id,
             },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["refresh_sd"]["path"],
-            {PARAM_NAME_DEVICE_ID: device.id},
-        )
-        method = WEB_REQUESTS["refresh_sd"]["method"]
-        data = WEB_REQUESTS["refresh_sd"]["data"]
-        query = WEB_REQUESTS["refresh_sd"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        # @TODO - expected_status_codes and allow_redirects can also come from CONST!
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            expected_status_codes=[
-                aiohttp.http.HTTPStatus.ACCEPTED,
-                aiohttp.http.HTTPStatus.OK,
-            ],
-            use_cookies=use_cookies,
         )
 
         # Refresh can return an empty string, an empty object, or device data.
@@ -820,37 +603,12 @@ class PyGruenbeckCloud:
 
         token = await self._get_web_access_token()
 
-        scheme = WEB_REQUESTS["leave_sd"]["scheme"]
-        host = WEB_REQUESTS["leave_sd"]["host"]
-        port = WEB_REQUESTS["leave_sd"]["port"]
-        use_cookies = WEB_REQUESTS["leave_sd"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["leave_sd"]["headers"],
+        await self._request_endpoint(
+            "leave_sd",
             {
                 PARAM_NAME_ACCESS_TOKEN: token,
+                PARAM_NAME_DEVICE_ID: device.id,
             },
-        )
-        path = self._placeholder_to_values_str(
-            WEB_REQUESTS["leave_sd"]["path"],
-            {PARAM_NAME_DEVICE_ID: device.id},
-        )
-        method = WEB_REQUESTS["leave_sd"]["method"]
-        data = WEB_REQUESTS["leave_sd"]["data"]
-        query = WEB_REQUESTS["leave_sd"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        # @TODO - expected_status_codes and allow_redirects can also come from CONST!
-        await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            expected_status_codes=[
-                aiohttp.http.HTTPStatus.ACCEPTED,
-                aiohttp.http.HTTPStatus.OK,
-            ],
-            use_cookies=use_cookies,
         )
 
     async def _http_request(
@@ -874,16 +632,23 @@ class PyGruenbeckCloud:
             self.session = ClientSession(cookie_jar=jar)
             self._close_session = True
 
+        # Keep a reference to the session for the entire request, including cookies.
+        session = self.session
         try:
             self.logger.debug("Requesting URL %s with method %s", url, method)
-            async with self.session.request(
-                method=method,
-                url=url,
-                headers=headers,
-                allow_redirects=allow_redirects,
-                data=data,
-                json=json_data,
-            ) as resp:
+            # Bound the entire request, including body reads, even with a borrowed
+            # session. Shorter caller deadlines (e.g. realtime) still take priority.
+            async with (
+                asyncio.timeout(HTTP_REQUEST_TIMEOUT),
+                session.request(
+                    method=method,
+                    url=url,
+                    headers=headers,
+                    allow_redirects=allow_redirects,
+                    data=data,
+                    json=json_data,
+                ) as resp,
+            ):
                 try:
                     response = await resp.json()
                 except ContentTypeError:
@@ -921,7 +686,7 @@ class PyGruenbeckCloud:
                     raise ResponseStatusError(error)
 
                 if use_cookies:
-                    self.session.cookie_jar.update_cookies(resp.cookies)
+                    session.cookie_jar.update_cookies(resp.cookies)
 
                 return response
         except TimeoutError:
@@ -1050,28 +815,8 @@ class PyGruenbeckCloud:
 
     async def _start_ws_negotiation(self, access_token: str) -> list[str]:
         """Start WebSocket connection negotiation."""
-        scheme = WEB_REQUESTS["start_ws_negotiation"]["scheme"]
-        host = WEB_REQUESTS["start_ws_negotiation"]["host"]
-        port = WEB_REQUESTS["start_ws_negotiation"]["port"]
-        use_cookies = WEB_REQUESTS["start_ws_negotiation"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["start_ws_negotiation"]["headers"],
-            {PARAM_NAME_ACCESS_TOKEN: access_token},
-        )
-        path = WEB_REQUESTS["start_ws_negotiation"]["path"]
-        method = WEB_REQUESTS["start_ws_negotiation"]["method"]
-        data = WEB_REQUESTS["start_ws_negotiation"]["data"]
-
-        query = WEB_REQUESTS["start_ws_negotiation"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
+        response = await self._request_endpoint(
+            "start_ws_negotiation", {PARAM_NAME_ACCESS_TOKEN: access_token}
         )
 
         if not isinstance(response, dict):
@@ -1084,28 +829,8 @@ class PyGruenbeckCloud:
 
     async def _get_ws_connection_id(self, ws_access_token: str) -> str:
         """Get WebSocket Connection ID."""
-        scheme = WEB_REQUESTS["get_ws_connection_id"]["scheme"]
-        host = WEB_REQUESTS["get_ws_connection_id"]["host"]
-        port = WEB_REQUESTS["get_ws_connection_id"]["port"]
-        use_cookies = WEB_REQUESTS["get_ws_connection_id"]["use_cookies"]
-
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["get_ws_connection_id"]["headers"],
-            {PARAM_NAME_ACCESS_TOKEN: ws_access_token},
-        )
-        path = WEB_REQUESTS["get_ws_connection_id"]["path"]
-        method = WEB_REQUESTS["get_ws_connection_id"]["method"]
-        data = WEB_REQUESTS["get_ws_connection_id"]["data"]
-
-        query = WEB_REQUESTS["get_ws_connection_id"]["query_params"]
-
-        url = URL.build(scheme=scheme, host=host, port=port, path=path, query=query)
-        response = await self._http_request(
-            url=url,
-            headers=headers,
-            method=method,
-            data=data,
-            use_cookies=use_cookies,
+        response = await self._request_endpoint(
+            "get_ws_connection_id", {PARAM_NAME_ACCESS_TOKEN: ws_access_token}
         )
 
         if not isinstance(response, dict):
@@ -1152,10 +877,14 @@ class PyGruenbeckCloud:
 
     async def close(self) -> None:
         """Close all connections."""
-        await self.disconnect()
-
-        if self.session and self._close_session:
-            await self.session.close()
+        try:
+            await self.disconnect()
+        finally:
+            # Release the owned HTTP session even when WebSocket cleanup fails.
+            if self.session is not None and self._close_session:
+                await self.session.close()
+                self.session = None
+                self._close_session = False
 
     async def __aenter__(self) -> PyGruenbeckCloud:
         """Start PyGruenbeckCloud class from context manager."""

@@ -3,6 +3,7 @@ import asyncio
 from datetime import date, time, timedelta
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -663,3 +664,60 @@ async def test_empty_update_retains_last_observed_sample(
     await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
     assert device.additional_measurements.refresh_maverage == 42
     assert "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("refresh_responses", "average", "retained"),
+    [
+        ([{"maverage": 352}], 352, False),
+        ([{}, {"maverage": 352}], 352, False),
+        (["", {}], 316, True),
+    ],
+)
+async def test_http_request_builder_preserves_refresh_cycle(
+    device: ExtendedDevice,
+    monkeypatch: pytest.MonkeyPatch,
+    refresh_responses: list[dict[str, int] | str],
+    average: int,
+    retained: bool,
+) -> None:
+    """Exercise the real request builder, refresh decision and sample retention."""
+    api = cloud._GruenbeckCloudApi("synthetic-user", "synthetic-password")
+    await api.set_device(device, init=False)
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        {"maverage": 316}, sample_date=cloud.dt_util.now().date()
+    )
+    monkeypatch.setattr(
+        api, "_get_web_access_token", AsyncMock(return_value="synthetic-token")
+    )
+    timeline: list[tuple[str, str | int]] = []
+    responses = iter([*refresh_responses, {}])
+
+    async def request(**kwargs: Any) -> dict[str, int] | str:
+        timeline.append(("request", kwargs["url"].path))
+        return next(responses)
+
+    async def delay(seconds: int) -> None:
+        timeline.append(("wait", seconds))
+
+    monkeypatch.setattr(api, "_http_request", request)
+    monkeypatch.setattr(realtime, "sleep", delay)
+
+    async def read_update() -> None:
+        device.realtime = await api.get_http_realtime(device)
+
+    session = realtime.HttpRealtimeSession(api)
+    assert await session.refresh(read_update)
+    refresh_path = f"/api/devices/{device.id}/realtime/refresh"
+    update_path = f"/api/devices/{device.id}/update"
+    expected: list[tuple[str, str | int]] = [("request", refresh_path), ("wait", 10)]
+    if len(refresh_responses) == 2:
+        expected.extend([("request", refresh_path), ("wait", 5)])
+    expected.append(("request", update_path))
+    assert timeline == expected
+    assert device.additional_measurements.refresh_maverage == average
+    assert (
+        "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields
+    ) is retained
+    _assert_capture_cleared(device)

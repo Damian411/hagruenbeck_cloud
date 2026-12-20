@@ -15,6 +15,7 @@ from custom_components.gruenbeck_cloud.api.const import API_HOST, API_SCHEME
 from custom_components.gruenbeck_cloud.api.exceptions import (
     AuthenticationError,
     ConnectionFailure,
+    RequestTimeoutError,
     ResponseError,
     ResponseStatusError,
 )
@@ -155,6 +156,11 @@ async def test_refreshes_token(
     assert kwargs["url"].path == "/test-tenant/oauth2/v2.0/token"
     assert kwargs["data"]["grant_type"] == "refresh_token"
     assert kwargs["data"]["refresh_token"] == "old-refresh"
+    assert kwargs.get("json_data") is None
+    assert kwargs["expected_status_codes"] == [200, 400]
+    assert not kwargs["use_cookies"]
+    assert not kwargs.get("allow_redirects", False)
+    assert not kwargs["url"].query
     assert await client._get_web_access_token() == "new-access"
     request.assert_awaited_once()
 
@@ -298,10 +304,16 @@ async def test_http_session_ownership(
     async with client as entered:
         assert entered is client
         await client._http_request(url=_URL, headers={})
+        await client._http_request(url=_URL, headers={})
+        assert client.session is session
+        assert session.request.call_count == 2
+    await client.close()
     if owned:
         factory.assert_called_once()
         session.close.assert_awaited_once()
+        assert client.session is None
     else:
+        assert client.session is session
         factory.assert_not_called()
         session.close.assert_not_awaited()
 
@@ -344,3 +356,70 @@ async def test_missing_authorization_code_is_response_error(
     assert "synthetic-private" not in str(exc.value)
     assert exc.value.__suppress_context__
     request.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owned", [True, False])
+async def test_http_timeout_bounds_response_body(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, owned: bool
+) -> None:
+    """Bound even a hanging body read without retrying or leaking the context."""
+
+    async def blocked_body() -> None:
+        await asyncio.Event().wait()
+
+    response = _response({})
+    response.json.side_effect = blocked_body
+    session = _session(response)
+    if owned:
+        monkeypatch.setattr(
+            pygruenbeck_cloud, "ClientSession", Mock(return_value=session)
+        )
+        monkeypatch.setattr(pygruenbeck_cloud.aiohttp, "CookieJar", Mock())
+    else:
+        client.session = session
+    monkeypatch.setattr(pygruenbeck_cloud, "HTTP_REQUEST_TIMEOUT", 0)
+
+    async with client:
+        with pytest.raises(RequestTimeoutError):
+            await client._http_request(url=_URL, headers={}, method="POST")
+        session.request.assert_called_once()
+        session.request.return_value.__aexit__.assert_awaited_once()
+    assert session.close.await_count == int(owned)
+
+
+@pytest.mark.asyncio
+async def test_shorter_caller_deadline_is_preserved(client: PyGruenbeckCloud) -> None:
+    """An outer realtime deadline cancels HTTP instead of resetting its timer."""
+
+    async def blocked_body() -> None:
+        await asyncio.Event().wait()
+
+    response = _response({})
+    response.json.side_effect = blocked_body
+    session = _session(response)
+    client.session = session
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0):
+            await client._http_request(url=_URL, headers={}, method="POST")
+    session.request.assert_called_once()
+    session.request.return_value.__aexit__.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ConnectionFailure, asyncio.CancelledError])
+async def test_http_close_after_disconnect_failure(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[BaseException],
+) -> None:
+    """Release an owned HTTP session even when the realtime disconnect raises."""
+    session = _session(_response({}))
+    monkeypatch.setattr(pygruenbeck_cloud, "ClientSession", Mock(return_value=session))
+    monkeypatch.setattr(pygruenbeck_cloud.aiohttp, "CookieJar", Mock())
+    await client._http_request(url=_URL, headers={})
+    monkeypatch.setattr(client, "disconnect", AsyncMock(side_effect=error("test")))
+    with pytest.raises(error):
+        await client.close()
+    session.close.assert_awaited_once()
+    assert client.session is None

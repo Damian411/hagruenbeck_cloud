@@ -1,7 +1,7 @@
 """Adapt selected upstream 1.3.3 regressions to an offline mocked transport."""
 from datetime import date, datetime
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -41,6 +41,8 @@ async def test_vendored_login() -> None:
             token,
         ]
     )
+    session = Mock()
+    client.session = session
     with (
         patch.object(client, "_http_request", request),
         patch.object(
@@ -57,6 +59,34 @@ async def test_vendored_login() -> None:
     assert calls[1].kwargs["data"]["password"] == "test-password"
     assert calls[3].kwargs["data"]["code"] == "test-code"
     assert calls[3].kwargs["data"]["code_verifier"] == "test-verifier"
+    assert [call.kwargs["method"] for call in calls] == ["GET", "POST", "GET", "POST"]
+    assert [call.kwargs.get("expected_status_codes") or [200] for call in calls] == [
+        [200],
+        [200],
+        [302],
+        [200],
+    ]
+    assert all(call.kwargs["use_cookies"] for call in calls)
+    assert not any(call.kwargs.get("allow_redirects", False) for call in calls)
+    assert all(call.kwargs.get("json_data") is None for call in calls)
+    assert calls[0].kwargs["data"] == calls[2].kwargs["data"] == {}
+    assert calls[1].kwargs["url"].path == "/test-tenant/SelfAsserted"
+    assert calls[1].kwargs["headers"]["X-CSRF-TOKEN"] == "test-csrf"
+    assert dict(calls[1].kwargs["url"].query) == {
+        "tx": "test-transaction",
+        "p": "test-policy",
+    }
+    assert (
+        calls[2].kwargs["url"].path
+        == "/test-tenant/api/CombinedSigninAndSignup/confirmed"
+    )
+    assert dict(calls[2].kwargs["url"].query) == {
+        "csrf_token": "test-csrf",
+        "tx": "test-transaction",
+        "p": "test-policy",
+    }
+    assert calls[3].kwargs["url"].path == "/test-tenant/oauth2/v2.0/token"
+    session.cookie_jar.clear.assert_called_once()
     assert client._auth_token is not None
     assert client._auth_token.access_token == "test-access"
     assert client._auth_token.refresh_token == "test-refresh"
