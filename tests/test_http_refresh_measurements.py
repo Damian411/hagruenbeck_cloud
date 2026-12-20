@@ -1,6 +1,6 @@
-"""Preserve current HTTP refresh samples without retaining old measurements."""
+"""Preserve refresh samples and their reporting semantics."""
 import asyncio
-from datetime import time
+from datetime import date, time, timedelta
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -15,7 +15,10 @@ from custom_components.gruenbeck_cloud.api.const import (
 )
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
-from custom_components.gruenbeck_cloud.sensor import SENSORS
+from custom_components.gruenbeck_cloud.sensor import (
+    SENSORS,
+    GruenbeckCloudSensorEntity,
+)
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime, UnitOfVolume
 
@@ -128,8 +131,9 @@ async def test_same_poll_refresh_sample(
     _assert_capture_cleared(device)
     assert device.realtime.flow_rate_peak_value is None
     assert device.realtime.last_regeneration_exchanger is None
-    for key in _RAW:
-        assert getattr(device.additional_measurements, f"refresh_{key}") is None
+    for key, value in _RAW.items():
+        expected = None if key in {"mcountregservice", "mregpercent1"} else value
+        assert getattr(device.additional_measurements, f"refresh_{key}") == expected
     assert api._get_device_infos_request.await_count == 2
 
 
@@ -169,8 +173,8 @@ def test_invalid_raw_values(device: ExtendedDevice, value: object) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unavailable_update_clears_raw(device: ExtendedDevice) -> None:
-    """Preserve the existing HTTP failure semantics, including raw sensors."""
+async def test_unavailable_update_preserves_refresh(device: ExtendedDevice) -> None:
+    """Keep actual refresh data even if the subsequent update is unavailable."""
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         _RAW
     )
@@ -178,7 +182,23 @@ async def test_unavailable_update_clears_raw(device: ExtendedDevice) -> None:
     api = Mock(get_http_realtime=AsyncMock(side_effect=TimeoutError))
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(Mock(api=api), device)
     assert device.realtime.flow_rate_peak_value is None
-    assert device.additional_measurements.refresh_hwaterusage0 is None
+    assert device.additional_measurements.refresh_hwaterusage0 == 89
+    assert device.additional_measurements.refresh_maverage == 316
+    assert not device.additional_measurements.refresh_unchanged_fields
+
+
+@pytest.mark.asyncio
+async def test_unavailable_update_without_refresh(device: ExtendedDevice) -> None:
+    """A recoverable HTTP failure does not report a retained reading again."""
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        _RAW, sample_date=cloud.dt_util.now().date()
+    )
+    device.http_refresh_sample = {}
+    api = Mock(get_http_realtime=AsyncMock(side_effect=TimeoutError))
+    await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(Mock(api=api), device)
+    assert device.additional_measurements.refresh_maverage == 316
+    assert "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields
+    assert device.additional_measurements.refresh_mregpercent1 is None
 
 
 @pytest.mark.asyncio
@@ -330,7 +350,8 @@ def test_second_refresh_precedence(device: ExtendedDevice) -> None:
     assert device.http_refresh_sample == _RAW
     device.update_from_http_response({"hwaterusage0": 0, "hlime0": None})
     assert device.http_refresh_sample == {
-        **{key: value for key, value in _RAW.items() if key != "hlime0"},
+        **_RAW,
+        "hlime0": None,
         "hwaterusage0": 0,
     }
 
@@ -416,8 +437,9 @@ async def test_websocket_refresh_fallback(device: ExtendedDevice) -> None:
     assert not await poll(coordinator, device)
     for name in cloud._REFRESH_ATTRIBUTES:
         assert getattr(device.realtime, name) is None
-    for key in _RAW:
-        assert getattr(device.additional_measurements, f"refresh_{key}") is None
+    for key, value in expected.items():
+        retained = None if key in {"mcountregservice", "mregpercent1"} else value
+        assert getattr(device.additional_measurements, f"refresh_{key}") == retained
     _assert_capture_cleared(device)
 
 
@@ -481,8 +503,8 @@ async def test_websocket_push_priority(device: ExtendedDevice) -> None:
     coordinator.api._get_device_infos_request.assert_not_awaited()
     assert device.realtime.current_flow_rate == 0
     assert device.realtime.flow_rate_peak_value is None
-    assert device.additional_measurements.refresh_hwaterusage0 is None
-    assert device.additional_measurements.refresh_hlime0 is None
+    assert device.additional_measurements.refresh_hwaterusage0 == 0
+    assert device.additional_measurements.refresh_hlime0 == 121
     _assert_capture_cleared(device)
 
 
@@ -542,3 +564,93 @@ async def test_websocket_cancel_clears_samples(device: ExtendedDevice) -> None:
         )
     coordinator.api._get_device_infos_request.assert_not_awaited()
     _assert_capture_cleared(device)
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["maverage", "mstddev", "minspect", "hwaterusage0", "hlime0", "hsaltusage0"],
+)
+def test_missing_refresh_does_not_report(
+    key: str, device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only received readings (including repeated values) update reporting time."""
+    today = date(2026, 12, 20)
+    name = f"refresh_{key}"
+    coordinator = Mock(data=device, last_update_success=True)
+    description = next(desc for desc in SENSORS if desc.key == name)
+    entity = GruenbeckCloudSensorEntity(coordinator, description)
+    write = Mock()
+    monkeypatch.setattr(entity, "async_write_ha_state", write)
+
+    def publish(payload: dict, day: date = today) -> None:
+        device.additional_measurements = (
+            device.additional_measurements.with_refresh_raw(payload, sample_date=day)
+        )
+        entity._handle_coordinator_update()
+
+    publish({key: 42})
+    assert entity.native_value == 42
+    write.assert_called_once()
+    write.reset_mock()
+    publish({})
+    publish({})
+    assert entity.native_value == 42
+    write.assert_not_called()
+    publish({key: 42})
+    write.assert_called_once()
+    write.reset_mock()
+    publish({key: 0})
+    assert entity.native_value == 0
+    write.assert_called_once()
+    write.reset_mock()
+    publish({}, today + timedelta(days=1))
+    if key in {"hwaterusage0", "hlime0", "hsaltusage0"}:
+        assert entity.native_value is None
+        write.assert_called_once()
+    else:
+        assert entity.native_value == 0
+        write.assert_not_called()
+
+    write.reset_mock()
+    publish({key: None})
+    assert entity.native_value is None
+    write.assert_called_once()
+
+
+def test_missing_refresh_reports_availability_transition(
+    device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Do not hide connection loss or recovery while a reading is cached."""
+    today = date(2026, 12, 20)
+    device.additional_measurements = (
+        device.additional_measurements.with_refresh_raw(
+            {"maverage": 42}, sample_date=today
+        ).with_refresh_raw({}, sample_date=today)
+    )
+    coordinator = Mock(data=device, last_update_success=True)
+    description = next(desc for desc in SENSORS if desc.key == "refresh_maverage")
+    entity = GruenbeckCloudSensorEntity(coordinator, description)
+    write = Mock()
+    monkeypatch.setattr(entity, "async_write_ha_state", write)
+    entity._handle_coordinator_update()
+    write.assert_not_called()
+    coordinator.last_update_success = False
+    entity._handle_coordinator_update()
+    write.assert_called_once()
+    write.reset_mock()
+    coordinator.last_update_success = True
+    entity._handle_coordinator_update()
+    write.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_empty_update_retains_last_observed_sample(device: ExtendedDevice) -> None:
+    """An empty HTTP response does not imply a newly observed sample."""
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        {"maverage": 42}, sample_date=cloud.dt_util.now().date()
+    )
+    device.http_refresh_sample = {}
+    api = Mock(_get_device_infos_request=AsyncMock(return_value=""))
+    await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
+    assert device.additional_measurements.refresh_maverage == 42
+    assert "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields

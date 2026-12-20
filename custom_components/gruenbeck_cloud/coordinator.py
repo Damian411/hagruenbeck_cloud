@@ -182,7 +182,7 @@ def _apply_websocket_sample(device: ExtendedDevice) -> None:
     for name in _REFRESH_ATTRIBUTES:
         setattr(device.realtime, name, getattr(current, name))
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
-        sample
+        sample, sample_date=dt_util.now().date()
     )
 
 
@@ -265,7 +265,7 @@ class _GruenbeckCloudApi(RealtimeCloud):
         )
         if (
             isinstance(device, ExtendedDevice)
-            and device.websocket_sample is not None
+            and (refresh_sample is not None or device.websocket_sample is not None)
             and not isinstance(data, dict)
         ):
             data = {}
@@ -281,7 +281,8 @@ class _GruenbeckCloudApi(RealtimeCloud):
         if isinstance(device, ExtendedDevice):
             extras = device.additional_measurements.with_realtime(data, partial=False)
             device.additional_measurements = extras.with_refresh_raw(
-                data if refresh_sample is not None else None
+                data if refresh_sample is not None else None,
+                sample_date=dt_util.now().date() if refresh_sample is not None else None,
             )
         return realtime
 
@@ -698,9 +699,16 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 extras = device.additional_measurements.with_realtime(
                     None, partial=False
                 )
-                device.additional_measurements = extras.with_refresh_raw(None)
+                device.additional_measurements = extras
                 if device.websocket_sample is not None:
                     _apply_websocket_sample(device)
+                else:
+                    device.additional_measurements = extras.with_refresh_raw(
+                        device.http_refresh_sample,
+                        sample_date=dt_util.now().date()
+                        if device.http_refresh_sample is not None
+                        else None,
+                    )
             self.logger.debug("HTTP measurements unavailable")
 
     async def _async_update_data(self) -> Device:
