@@ -166,9 +166,13 @@ class ExtraMeasurements:
             refresh_hsaltusage0=unchanged.get(
                 "refresh_hsaltusage0", decoded.refresh_hsaltusage0
             ),
-            refresh_maverage=unchanged.get("refresh_maverage", decoded.refresh_maverage),
+            refresh_maverage=unchanged.get(
+                "refresh_maverage", decoded.refresh_maverage
+            ),
             refresh_mstddev=unchanged.get("refresh_mstddev", decoded.refresh_mstddev),
-            refresh_minspect=unchanged.get("refresh_minspect", decoded.refresh_minspect),
+            refresh_minspect=unchanged.get(
+                "refresh_minspect", decoded.refresh_minspect
+            ),
         )
 
     def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
