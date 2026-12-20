@@ -282,7 +282,9 @@ class _GruenbeckCloudApi(RealtimeCloud):
             extras = device.additional_measurements.with_realtime(data, partial=False)
             device.additional_measurements = extras.with_refresh_raw(
                 data if refresh_sample is not None else None,
-                sample_date=dt_util.now().date() if refresh_sample is not None else None,
+                sample_date=dt_util.now().date()
+                if refresh_sample is not None
+                else None,
             )
         return realtime
 

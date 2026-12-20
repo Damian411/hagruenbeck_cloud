@@ -15,10 +15,7 @@ from custom_components.gruenbeck_cloud.api.const import (
 )
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
-from custom_components.gruenbeck_cloud.sensor import (
-    SENSORS,
-    GruenbeckCloudSensorEntity,
-)
+from custom_components.gruenbeck_cloud.sensor import SENSORS, GruenbeckCloudSensorEntity
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime, UnitOfVolume
 
@@ -588,32 +585,35 @@ def test_missing_refresh_does_not_report(
         )
         entity._handle_coordinator_update()
 
+    def assert_value(expected: int | None) -> None:
+        assert entity.native_value == expected
+
     publish({key: 42})
-    assert entity.native_value == 42
+    assert_value(42)
     write.assert_called_once()
     write.reset_mock()
     publish({})
     publish({})
-    assert entity.native_value == 42
+    assert_value(42)
     write.assert_not_called()
     publish({key: 42})
     write.assert_called_once()
     write.reset_mock()
     publish({key: 0})
-    assert entity.native_value == 0
+    assert_value(0)
     write.assert_called_once()
     write.reset_mock()
     publish({}, today + timedelta(days=1))
     if key in {"hwaterusage0", "hlime0", "hsaltusage0"}:
-        assert entity.native_value is None
+        assert_value(None)
         write.assert_called_once()
     else:
-        assert entity.native_value == 0
+        assert_value(0)
         write.assert_not_called()
 
     write.reset_mock()
     publish({key: None})
-    assert entity.native_value is None
+    assert_value(None)
     write.assert_called_once()
 
 
@@ -622,11 +622,9 @@ def test_missing_refresh_reports_availability_transition(
 ) -> None:
     """Do not hide connection loss or recovery while a reading is cached."""
     today = date(2026, 12, 20)
-    device.additional_measurements = (
-        device.additional_measurements.with_refresh_raw(
-            {"maverage": 42}, sample_date=today
-        ).with_refresh_raw({}, sample_date=today)
-    )
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        {"maverage": 42}, sample_date=today
+    ).with_refresh_raw({}, sample_date=today)
     coordinator = Mock(data=device, last_update_success=True)
     description = next(desc for desc in SENSORS if desc.key == "refresh_maverage")
     entity = GruenbeckCloudSensorEntity(coordinator, description)
@@ -644,7 +642,9 @@ def test_missing_refresh_reports_availability_transition(
 
 
 @pytest.mark.asyncio
-async def test_empty_update_retains_last_observed_sample(device: ExtendedDevice) -> None:
+async def test_empty_update_retains_last_observed_sample(
+    device: ExtendedDevice,
+) -> None:
     """An empty HTTP response does not imply a newly observed sample."""
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         {"maverage": 42}, sample_date=cloud.dt_util.now().date()

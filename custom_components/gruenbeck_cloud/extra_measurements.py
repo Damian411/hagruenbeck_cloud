@@ -157,7 +157,19 @@ class ExtraMeasurements:
             refresh_sample_date=sample_date,
             refresh_unchanged_fields=frozenset(unchanged),
         )
-        return replace(decoded, **unchanged)
+        return replace(
+            decoded,
+            refresh_hwaterusage0=unchanged.get(
+                "refresh_hwaterusage0", decoded.refresh_hwaterusage0
+            ),
+            refresh_hlime0=unchanged.get("refresh_hlime0", decoded.refresh_hlime0),
+            refresh_hsaltusage0=unchanged.get(
+                "refresh_hsaltusage0", decoded.refresh_hsaltusage0
+            ),
+            refresh_maverage=unchanged.get("refresh_maverage", decoded.refresh_maverage),
+            refresh_mstddev=unchanged.get("refresh_mstddev", decoded.refresh_mstddev),
+            refresh_minspect=unchanged.get("refresh_minspect", decoded.refresh_minspect),
+        )
 
     def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
         """Replace raw parameters after an existing parameter request."""
