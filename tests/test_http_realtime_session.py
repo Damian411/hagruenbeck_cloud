@@ -20,7 +20,7 @@ def api() -> Mock:
     """Simulate the four realtime control requests and one HTTP read."""
     return Mock(
         enter_sd=AsyncMock(),
-        refresh_sd=AsyncMock(),
+        refresh_sd=AsyncMock(return_value=False),
         off=AsyncMock(),
         leave_sd=AsyncMock(),
         read_update=AsyncMock(),
@@ -39,17 +39,17 @@ def wait(api: Mock, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 
 @pytest.mark.asyncio
 async def test_successful_http_session(api: Mock, wait: AsyncMock) -> None:
-    """Refresh twice with short waits, then read once."""
+    """Retry an empty refresh after 10 seconds, then wait 5 seconds to read."""
     session = realtime.HttpRealtimeSession(api)
     assert await session.refresh(api.read_update) is True
     assert api.mock_calls == [
         call.refresh_sd(),
-        call.wait(5),
+        call.wait(10),
         call.refresh_sd(),
-        call.wait(1),
+        call.wait(5),
         call.read_update(),
     ]
-    assert wait.await_args_list == [call(5), call(1)]
+    assert wait.await_args_list == [call(10), call(5)]
     api.connect.assert_not_awaited()
     await session.close()
     with pytest.raises(ClientStateError, match="closed"):
@@ -161,10 +161,10 @@ async def test_shutdown_listener_is_registered_once() -> None:
 
 
 @pytest.mark.asyncio
-async def test_two_refreshes_on_every_poll(
+async def test_two_refreshes_when_first_is_empty(
     api: Mock, wait: AsyncMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Keep both refreshes without cleanup requests on every poll."""
+    """Retry empty refreshes without cleanup requests."""
     session = realtime.HttpRealtimeSession(api)
     caplog.set_level(logging.DEBUG)
     for count in (2, 4, 6, 8, 10):
@@ -172,10 +172,10 @@ async def test_two_refreshes_on_every_poll(
         assert api.refresh_sd.await_count == count
     assert api.off.await_count == api.leave_sd.await_count == 0
     assert api.read_update.await_count == 5
-    assert wait.await_args_list == [call(5), call(1)] * 5
+    assert wait.await_args_list == [call(10), call(5)] * 5
     sessions = [msg for msg in caplog.messages if "[HTTP realtime session]" in msg]
     assert len(sessions) == 5
-    assert all("'wait_seconds': 6" in msg for msg in sessions)
+    assert all("'wait_seconds': 15" in msg for msg in sessions)
     markers = [msg for msg in caplog.messages if "[HTTP refresh request]" in msg]
     assert markers == [
         f"Runtime diagnostics [HTTP refresh request]: {{'number': {number}}}"
@@ -190,7 +190,7 @@ async def test_second_refresh_timeout(api: Mock, wait: AsyncMock) -> None:
     session = realtime.HttpRealtimeSession(api)
     assert await session.refresh(api.read_update)
     assert api.refresh_sd.await_count == 2
-    assert wait.await_args_list == [call(5), call(1)]
+    assert wait.await_args_list == [call(10), call(5)]
     api.off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
     api.read_update.assert_awaited_once()
@@ -206,7 +206,7 @@ async def test_interrupted_second_refresh(
     session = realtime.HttpRealtimeSession(api)
     with pytest.raises(error):
         await session.refresh(api.read_update)
-    wait.assert_awaited_once_with(5)
+    wait.assert_awaited_once_with(10)
     api.off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
     api.read_update.assert_not_awaited()
@@ -243,3 +243,45 @@ async def test_auth_failure_preserved(api: Mock, wait: AsyncMock, stage: str) ->
     api.enter_sd.assert_not_awaited()
     api.off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_populated_first_refresh_skips_retry(api: Mock, wait: AsyncMock) -> None:
+    """Wait for the device even if the first response already contains data."""
+    api.refresh_sd.return_value = True
+    session = realtime.HttpRealtimeSession(api)
+    assert await session.refresh(api.read_update)
+    assert api.mock_calls == [
+        call.refresh_sd(),
+        call.wait(10),
+        call.read_update(),
+    ]
+    wait.assert_awaited_once_with(10)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("response", "received"),
+    [
+        ("", False),
+        ({}, False),
+        ({"id": "test", "iothub-enqueuedtime": "2026-12-20T07:20:00"}, False),
+        ({"maverage": 352}, True),
+        ({"hwaterusage0": 0}, True),
+        ({"id": "other", "maverage": 352}, False),
+    ],
+)
+async def test_refresh_response_presence(
+    monkeypatch: pytest.MonkeyPatch, response: object, received: bool
+) -> None:
+    """Detect data using the actual refresh response, not the merged device model."""
+    api = cloud._GruenbeckCloudApi("user", "password")
+    device = Mock(id="test", serial_number="serial")
+    monkeypatch.setattr(api, "_device", device)
+    monkeypatch.setattr(api, "_get_web_access_token", AsyncMock(return_value="test"))
+    monkeypatch.setattr(api, "_http_request", AsyncMock(return_value=response))
+    assert await api.refresh_sd() is received
+    if isinstance(response, dict):
+        device.update_from_http_response.assert_called_once_with(data=response)
+    else:
+        device.update_from_http_response.assert_not_called()

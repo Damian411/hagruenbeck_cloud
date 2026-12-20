@@ -85,7 +85,11 @@ async def test_same_poll_refresh_sample(
     # Capture the actual response instead, and don't copy that merged cache.
     device.realtime = cloud._realtime_from_update({"mflow1": 4, "mflowmax": 9})
     payload = _REFRESH.copy()
-    api.refresh_sd.side_effect = lambda: device.update_from_http_response(payload)
+    def populated_refresh() -> bool:
+        device.update_from_http_response(payload)
+        return True
+
+    api.refresh_sd.side_effect = populated_refresh
     monkeypatch.setattr(realtime, "sleep", AsyncMock())
     session = realtime.HttpRealtimeSession(api)
 
@@ -118,7 +122,11 @@ async def test_same_poll_refresh_sample(
     api.connect.assert_not_awaited()
 
     # An empty refresh is not evidence that the earlier sample is still current.
-    api.refresh_sd.side_effect = lambda: device.update_from_http_response({})
+    def empty_refresh() -> bool:
+        device.update_from_http_response({})
+        return False
+
+    api.refresh_sd.side_effect = empty_refresh
 
     async def read_empty() -> None:
         assert device.http_refresh_sample == {}

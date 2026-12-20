@@ -38,8 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
-_HTTP_REALTIME_FIRST_WAIT_SECONDS = 5
-_HTTP_REALTIME_SECOND_WAIT_SECONDS = 1
+_HTTP_REALTIME_FIRST_WAIT_SECONDS = 10
+_HTTP_REALTIME_SECOND_WAIT_SECONDS = 5
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -67,25 +67,30 @@ class HttpRealtimeSession:
                 if isinstance(device, ExtendedDevice):
                     device.http_refresh_sample = None
 
-    async def _request_refresh(self, number: int) -> None:
+    async def _request_refresh(self, number: int) -> bool:
         """Identify the following masked HTTP timing and payload in debug logs."""
         debug_snapshot("HTTP refresh request", lambda: {"number": number})
         async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
-            await self.api.refresh_sd()
+            return await self.api.refresh_sd()
 
     async def _refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
         """Return whether the first refresh succeeded, not whether data is fresh."""
         started = monotonic()
         stage = "refresh 1"
         refreshed = False
-        waited = False
+        first_has_data = False
+        second_attempted = False
+        wait_seconds = 0
         try:
             try:
-                await self._request_refresh(1)
+                first_has_data = await self._request_refresh(1)
                 refreshed = True
                 await sleep(_HTTP_REALTIME_FIRST_WAIT_SECONDS)
-                stage = "refresh 2"
-                await self._request_refresh(2)
+                wait_seconds += _HTTP_REALTIME_FIRST_WAIT_SECONDS
+                if not first_has_data:
+                    stage = "refresh 2"
+                    second_attempted = True
+                    await self._request_refresh(2)
             except AuthenticationError:
                 raise
             except (
@@ -97,9 +102,9 @@ class HttpRealtimeSession:
                 TypeError,
             ) as err:
                 _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
-            if refreshed:
+            if second_attempted:
                 await sleep(_HTTP_REALTIME_SECOND_WAIT_SECONDS)
-                waited = True
+                wait_seconds += _HTTP_REALTIME_SECOND_WAIT_SECONDS
             await read_update()
         finally:
             debug_snapshot(
@@ -107,11 +112,9 @@ class HttpRealtimeSession:
                 lambda: {
                     "elapsed_seconds": monotonic() - started,
                     "refresh_succeeded": refreshed,
-                    "wait_seconds": (
-                        _HTTP_REALTIME_FIRST_WAIT_SECONDS
-                        + _HTTP_REALTIME_SECOND_WAIT_SECONDS
-                    ),
-                    "wait_completed": waited,
+                    "first_refresh_has_data": first_has_data,
+                    "second_refresh_attempted": second_attempted,
+                    "wait_seconds": wait_seconds,
                 },
             )
         return refreshed
