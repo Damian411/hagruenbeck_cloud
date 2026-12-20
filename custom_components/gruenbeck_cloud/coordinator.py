@@ -15,7 +15,6 @@ from typing import Any
 
 from aiohttp import ClientError
 from marshmallow import ValidationError
-from yarl import URL
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -35,11 +34,8 @@ from homeassistant.util import dt as dt_util
 from .api.const import (
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
     API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
-    API_HOST,
-    API_SCHEME,
-    API_VERSION,
     PARAM_NAME_ACCESS_TOKEN,
-    WEB_REQUESTS,
+    PARAM_NAME_DEVICE_ID,
 )
 from .api.exceptions import (
     ApiError,
@@ -195,20 +191,12 @@ class _GruenbeckCloudApi(RealtimeCloud):
         if device is None:
             raise ClientStateError("No device selected")
         token = await self._get_web_access_token()
-        headers = self._placeholder_to_values_dict(
-            WEB_REQUESTS["leave_sd"]["headers"], {PARAM_NAME_ACCESS_TOKEN: token}
-        )
-        await self._http_request(
-            url=URL.build(
-                scheme=API_SCHEME,
-                host=API_HOST,
-                path=f"/api/devices/{device.id}/realtime/off",
-                query={"api-version": API_VERSION},
-            ),
-            method="POST",
-            headers=headers,
-            data=None,
-            expected_status_codes=[200, 202, 204],
+        await self._request_endpoint(
+            "realtime_off",
+            {
+                PARAM_NAME_ACCESS_TOKEN: token,
+                PARAM_NAME_DEVICE_ID: device.id,
+            },
         )
 
     async def set_device(self, device: Device, init: bool = True) -> None:

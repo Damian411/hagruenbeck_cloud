@@ -88,7 +88,16 @@ async def test_connect_negotiate_handshake_and_disconnect(
     assert calls[0].kwargs["headers"]["Authorization"] == "Bearer test-web-token"
     assert calls[1].kwargs["url"].path == "/client/negotiate"
     assert calls[1].kwargs["headers"]["Authorization"] == "Bearer test-ws-token"
-    assert calls[1].kwargs["url"].query["hub"] == "gruenbeck"
+    assert dict(calls[1].kwargs["url"].query) == {"hub": "gruenbeck"}
+    assert not calls[0].kwargs["url"].query
+    for negotiation, method in zip(calls[:2], ("GET", "POST"), strict=True):
+        args = negotiation.kwargs
+        assert args["method"] == method
+        assert args["data"] == {}
+        assert args.get("json_data") is None
+        assert (args.get("expected_status_codes") or [200]) == [200]
+        assert not args["use_cookies"]
+        assert not args.get("allow_redirects", False)
     assert calls[2].kwargs["url"].path.endswith("/realtime/enter")
     assert calls[3].kwargs["url"].path.endswith("/realtime/refresh")
     for control in calls[2:4]:

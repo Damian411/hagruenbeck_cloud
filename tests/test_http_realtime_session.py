@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, call
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api.const import API_VERSION
 from custom_components.gruenbeck_cloud.api.exceptions import (
     AuthenticationError,
     ClientStateError,
@@ -226,10 +227,13 @@ async def test_off_request(monkeypatch: pytest.MonkeyPatch) -> None:
     args = request.await_args.kwargs
     assert args["method"] == "POST"
     assert args["url"].path == "/api/devices/series/synthetic/realtime/off"
-    assert args["url"].query["api-version"] == cloud.API_VERSION
+    assert args["url"].query["api-version"] == API_VERSION
     assert args["headers"]["Authorization"] == "Bearer test"
     assert args["data"] is None
     assert args.get("json_data") is None
+    assert args["expected_status_codes"] == [200, 202, 204]
+    assert not args.get("use_cookies", False)
+    assert not args.get("allow_redirects", False)
 
 
 @pytest.mark.asyncio

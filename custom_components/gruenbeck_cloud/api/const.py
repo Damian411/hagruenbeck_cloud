@@ -44,6 +44,7 @@ LOGIN_STEP1_SETTINGS_REGEX: Final = re.compile(r"^var SETTINGS = (.+);", re.MULT
 API_SCHEME: Final = "https"
 API_HOST: Final = "prod-eu-gruenbeck-api.azurewebsites.net"
 API_VERSION: Final = "2024-05-02"
+HTTP_REQUEST_TIMEOUT: Final = 30  # Maximum seconds per HTTP request, including body reads
 API_GET_MG_INFOS_ENDPOINT: Final = ""  # Endpoint is empty for normal MG Infos
 API_GET_MG_INFOS_ENDPOINT_PARAMETERS: Final = "parameters"
 API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS: Final = "measurements/salt"
@@ -152,6 +153,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(LOGIN_SCHEME),
         "path": f"{{{PARAM_NAME_TENANT}}}/api/CombinedSigninAndSignup/confirmed",
         "method": aiohttp.hdrs.METH_GET,
+        "expected_status_codes": [302],
         "use_cookies": True,
         "data": {},
         "json_data": False,
@@ -211,6 +213,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(LOGIN_SCHEME),
         "path": f"{{{PARAM_NAME_TENANT}}}/oauth2/v2.0/token",
         "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [200, 400],
         "use_cookies": False,
         "data": {
             "client_info": "1",
@@ -329,6 +332,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(API_SCHEME),
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/enter",
         "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [202, 200],
         "use_cookies": False,
         "data": None,
         "json_data": False,
@@ -349,6 +353,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(API_SCHEME),
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/refresh",
         "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [202, 200],
         "use_cookies": False,
         "data": None,
         "json_data": False,
@@ -369,6 +374,28 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(API_SCHEME),
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/leave",
         "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [202, 200],
+        "use_cookies": False,
+        "data": None,
+        "json_data": False,
+        "query_params": {
+            "api-version": API_VERSION,
+        },
+        "headers": {
+            "Host": "prod-eu-gruenbeck-api.azurewebsites.net",
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": USER_AGENT_APP,
+            "Accept-Language": "de-de",
+            "Authorization": f"Bearer {{{PARAM_NAME_ACCESS_TOKEN}}}",
+        },
+    },
+    "realtime_off": {
+        "scheme": API_SCHEME,
+        "host": API_HOST,
+        "port": DEFAULT_PORTS.get(API_SCHEME),
+        "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/realtime/off",
+        "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [200, 202, 204],
         "use_cookies": False,
         "data": None,
         "json_data": False,
@@ -389,6 +416,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(API_SCHEME),
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/parameters",
         "method": aiohttp.hdrs.METH_PATCH,
+        "expected_status_codes": [200, 500],
         "use_cookies": False,
         "data": {},
         "json_data": True,
@@ -410,6 +438,7 @@ WEB_REQUESTS: dict[str, dict[str, Any]] = {
         "port": DEFAULT_PORTS.get(API_SCHEME),
         "path": f"/api/devices/{{{PARAM_NAME_DEVICE_ID}}}/regenerate",
         "method": aiohttp.hdrs.METH_POST,
+        "expected_status_codes": [202, 200],
         "use_cookies": False,
         "data": {},
         "json_data": True,

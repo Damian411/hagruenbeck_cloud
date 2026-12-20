@@ -12,9 +12,11 @@ from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
     API_HOST,
     API_SCHEME,
+    API_VERSION,
     DEVICE_SERIES,
     PARAM_NAME_PASSWORD,
     PARAM_NAME_USERNAME,
+    USER_AGENT_APP,
 )
 from custom_components.gruenbeck_cloud.api.exceptions import (
     ClientStateError,
@@ -468,3 +470,126 @@ async def test_diagnostics_redact_serial_and_authentication(
         "value": 0,
     }
     assert client._response_log == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "path", "method", "response", "statuses", "form", "payload"),
+    [
+        ("get_devices", "/api/devices", "GET", [], [200], {}, None),
+        (
+            "get_device_infos",
+            "/api/devices/test-device/",
+            "GET",
+            {"id": "test-device"},
+            [200],
+            {},
+            None,
+        ),
+        (
+            "get_device_infos_parameters",
+            "/api/devices/test-device/parameters",
+            "GET",
+            {},
+            [200],
+            {},
+            None,
+        ),
+        (
+            "get_device_water_measurements",
+            "/api/devices/test-device/measurements/water",
+            "GET",
+            [],
+            [200],
+            {},
+            None,
+        ),
+        (
+            "get_device_salt_measurements",
+            "/api/devices/test-device/measurements/salt",
+            "GET",
+            [],
+            [200],
+            {},
+            None,
+        ),
+        (
+            "regenerate",
+            "/api/devices/test-device/regenerate",
+            "POST",
+            {},
+            [202, 200],
+            None,
+            {},
+        ),
+        (
+            "enter_sd",
+            "/api/devices/test-device/realtime/enter",
+            "POST",
+            "",
+            [202, 200],
+            None,
+            None,
+        ),
+        (
+            "refresh_sd",
+            "/api/devices/test-device/realtime/refresh",
+            "POST",
+            "",
+            [202, 200],
+            None,
+            None,
+        ),
+        (
+            "leave_sd",
+            "/api/devices/test-device/realtime/leave",
+            "POST",
+            "",
+            [202, 200],
+            None,
+            None,
+        ),
+    ],
+)
+async def test_device_http_contract(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    path: str,
+    method: str,
+    response: object,
+    statuses: list[int],
+    form: dict[str, str] | None,
+    payload: dict[str, object] | None,
+) -> None:
+    """Ensure every read/control operation emits exactly its existing request."""
+    await client.set_device(_device(), init=False)
+    request = AsyncMock(return_value=response)
+    monkeypatch.setattr(client, "_http_request", request)
+
+    await getattr(client, operation)()
+
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    args = request.await_args.kwargs
+    assert args["url"] == URL.build(
+        scheme=API_SCHEME, host=API_HOST, path=path, query={"api-version": API_VERSION}
+    )
+    assert args["method"] == method
+    assert (args.get("expected_status_codes") or [200]) == statuses
+    assert args.get("data") == form
+    assert args.get("json_data") == payload
+    assert not args["use_cookies"]
+    assert not args.get("allow_redirects", False)
+    headers = {
+        "Host": API_HOST,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": USER_AGENT_APP,
+        "Accept-Language": "de-de",
+        "Authorization": "Bearer test-token",
+    }
+    if method == "GET":
+        headers["cache-control"] = "no-cache"
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    assert args["headers"] == headers
