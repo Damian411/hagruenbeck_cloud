@@ -14,6 +14,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.selector import (
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelectorMode,
     selector,
@@ -28,7 +29,9 @@ from .const import (
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
     DOMAIN,
-    POLL_MINUTES,
+    MAX_POLL_MINUTES,
+    MIN_POLL_MINUTES,
+    parse_poll_minutes,
     resolve_poll_minutes,
 )
 
@@ -270,12 +273,16 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Expose communication options for every configured device."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            options = {**self._entry.options, **user_input}
-            options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
-            return self.async_create_entry(title="", data=options)
-        intervals = [str(minutes) for minutes in POLL_MINUTES]
-        selected = str(resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES)))
+            minutes = parse_poll_minutes(user_input.get(CONF_POLL_MINUTES))
+            if minutes is not None:
+                options = {**self._entry.options, **user_input}
+                options[CONF_POLL_MINUTES] = minutes
+                options[CONF_HTTP_ONLY] = options.pop("communication_mode") == "http_only"
+                return self.async_create_entry(title="", data=options)
+            errors[CONF_POLL_MINUTES] = "invalid_poll_minutes"
+        selected = resolve_poll_minutes(self._entry.options.get(CONF_POLL_MINUTES))
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -301,15 +308,18 @@ class GruenbeckOptionsFlow(config_entries.OptionsFlow):
                         default=selected,
                     ): selector(
                         {
-                            "select": {
-                                "options": intervals,
-                                "mode": SelectSelectorMode.LIST,
-                                "translation_key": CONF_POLL_MINUTES,
+                            "number": {
+                                "min": MIN_POLL_MINUTES,
+                                "max": MAX_POLL_MINUTES,
+                                "step": 1,
+                                "mode": NumberSelectorMode.BOX,
+                                "unit_of_measurement": "min",
                             }
                         }
                     ),
                 }
             ),
+            errors=errors,
         )
 
 

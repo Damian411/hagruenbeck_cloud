@@ -17,14 +17,27 @@ CONF_POLL_MINUTES: Final = "poll_minutes"
 # Legacy option: retained in stored settings, no longer controls cleanup.
 CONF_REALTIME_OFF_PROBE: Final = "realtime_off_probe"
 DEFAULT_POLL_MINUTES: Final = 15
-POLL_MINUTES: Final = (6, 15, 30, 60)
+MIN_POLL_MINUTES: Final = 6
+MAX_POLL_MINUTES: Final = 60
+
+
+def parse_poll_minutes(value: object) -> int | None:
+    """Return a valid whole-minute interval, including legacy string values."""
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, int) and MIN_POLL_MINUTES <= value <= MAX_POLL_MINUTES:
+        return value
+    return None
 
 
 def resolve_poll_minutes(value: object) -> int:
     """Return a supported interval or the 15-minute default."""
-    if str(value) in {str(minutes) for minutes in POLL_MINUTES}:
-        return int(str(value))
-    return DEFAULT_POLL_MINUTES
+    return parse_poll_minutes(value) or DEFAULT_POLL_MINUTES
 
 
 # Polling update interval
