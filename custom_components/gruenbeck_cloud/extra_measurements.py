@@ -31,6 +31,10 @@ _HTTP_REFRESH_FIELDS = frozenset(
 )
 
 
+_DAILY_REFRESH_KEYS = ("hwaterusage0", "hlime0", "hsaltusage0")
+_SLOW_REFRESH_KEYS = ("maverage", "mstddev", "minspect")
+
+
 def _raw_number(value: object) -> int | float | None:
     """Keep finite numeric raw values without inferring their meaning."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -124,10 +128,23 @@ class ExtraMeasurements:
     refresh_mcountregservice: int | float | None = None
     refresh_mregpercent1: int | float | None = None
 
-    def with_refresh_raw(self, data: object) -> ExtraMeasurements:
-        """Replace raw observations; absent fields are not carried forward."""
+    refresh_sample_date: date | None = None
+    refresh_unchanged_fields: frozenset[str] = frozenset()
+
+    def with_refresh_raw(
+        self, data: object, *, sample_date: date | None = None
+    ) -> ExtraMeasurements:
+        """Retain omitted slow readings and same-day totals without reporting them."""
         values = data if isinstance(data, dict) else {}
-        return replace(
+        unchanged: dict[str, int | float | None] = {}
+        if sample_date is not None and isinstance(data, dict):
+            for key in _SLOW_REFRESH_KEYS + _DAILY_REFRESH_KEYS:
+                if key not in values and (
+                    key in _SLOW_REFRESH_KEYS or sample_date == self.refresh_sample_date
+                ):
+                    name = f"refresh_{key}"
+                    unchanged[name] = getattr(self, name)
+        decoded = replace(
             self,
             refresh_hwaterusage0=_nonnegative_number(values.get("hwaterusage0")),
             refresh_hlime0=_nonnegative_number(values.get("hlime0")),
@@ -137,6 +154,25 @@ class ExtraMeasurements:
             refresh_minspect=_raw_number(values.get("minspect")),
             refresh_mcountregservice=_raw_number(values.get("mcountregservice")),
             refresh_mregpercent1=_raw_number(values.get("mregpercent1")),
+            refresh_sample_date=sample_date,
+            refresh_unchanged_fields=frozenset(unchanged),
+        )
+        return replace(
+            decoded,
+            refresh_hwaterusage0=unchanged.get(
+                "refresh_hwaterusage0", decoded.refresh_hwaterusage0
+            ),
+            refresh_hlime0=unchanged.get("refresh_hlime0", decoded.refresh_hlime0),
+            refresh_hsaltusage0=unchanged.get(
+                "refresh_hsaltusage0", decoded.refresh_hsaltusage0
+            ),
+            refresh_maverage=unchanged.get(
+                "refresh_maverage", decoded.refresh_maverage
+            ),
+            refresh_mstddev=unchanged.get("refresh_mstddev", decoded.refresh_mstddev),
+            refresh_minspect=unchanged.get(
+                "refresh_minspect", decoded.refresh_minspect
+            ),
         )
 
     def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
@@ -215,7 +251,7 @@ class ExtendedDevice(Device):
                     if isinstance(value, (int, float, str)):
                         self.http_refresh_sample[key] = value
                     else:
-                        self.http_refresh_sample.pop(key, None)
+                        self.http_refresh_sample[key] = None
         return updated
 
     def update_from_ws_response(self, data: dict[str, Any]) -> Device:

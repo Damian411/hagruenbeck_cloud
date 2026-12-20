@@ -584,6 +584,21 @@ class GruenbeckCloudSensorEntity(GruenbeckCloudEntity, SensorEntity):
         super().__init__(coordinator=coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.data.serial_number}_{description.key}"
+        self._last_reported_available = self.available
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Do not report cached readings as newly received measurements."""
+        available = self.available
+        if (
+            available
+            and self._last_reported_available
+            and self.entity_description.key
+            in extra_measurements(self.coordinator.data).refresh_unchanged_fields
+        ):
+            return
+        self._last_reported_available = available
+        super()._handle_coordinator_update()
 
     @property
     def native_value(self) -> StateType | date | datetime | Decimal:
