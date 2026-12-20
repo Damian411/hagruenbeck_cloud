@@ -85,6 +85,7 @@ async def test_same_poll_refresh_sample(
     # Capture the actual response instead, and don't copy that merged cache.
     device.realtime = cloud._realtime_from_update({"mflow1": 4, "mflowmax": 9})
     payload = _REFRESH.copy()
+
     def populated_refresh() -> bool:
         device.update_from_http_response(payload)
         return True
