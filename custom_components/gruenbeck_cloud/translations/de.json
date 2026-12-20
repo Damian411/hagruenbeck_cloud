@@ -44,8 +44,14 @@
         "data": {
           "communication_mode": "Kommunikationsmodus",
           "poll_minutes": "Abrufintervall"
+        },
+        "data_description": {
+          "poll_minutes": "6 bis 60 ganze Minuten (Standard: 15)."
         }
       }
+    },
+    "error": {
+      "invalid_poll_minutes": "Eine ganze Zahl zwischen 6 und 60 eingeben."
     }
   },
   "services": {
@@ -577,14 +583,6 @@
       "options": {
         "websocket": "HTTP + WebSocket",
         "http_only": "HTTP + Realtime (SE, ME & LB Serie)"
-      }
-    },
-    "poll_minutes": {
-      "options": {
-        "6": "6 Minuten",
-        "15": "15 Minuten (Standard)",
-        "30": "30 Minuten",
-        "60": "60 Minuten"
       }
     }
   },

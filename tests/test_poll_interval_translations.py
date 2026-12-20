@@ -8,38 +8,39 @@ _ROOT = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud
 
 
 @pytest.mark.parametrize(
-    ("resource", "six", "fifteen", "warning"),
+    ("resource", "interval", "error", "warning"),
     [
         (
             "strings.json",
-            "6 minutes",
-            "15 minutes (default)",
+            "6 to 60 whole minutes (default: 15).",
+            "Enter a whole number between 6 and 60.",
             "temporary synchronization issues",
         ),
         (
             "translations/en.json",
-            "6 minutes",
-            "15 minutes (default)",
+            "6 to 60 whole minutes (default: 15).",
+            "Enter a whole number between 6 and 60.",
             "temporary synchronization issues",
         ),
         (
             "translations/de.json",
-            "6 Minuten",
-            "15 Minuten (Standard)",
+            "6 bis 60 ganze Minuten (Standard: 15).",
+            "Eine ganze Zahl zwischen 6 und 60 eingeben.",
             "vorübergehend zu Synchronisationsproblemen",
         ),
     ],
 )
 def test_poll_interval_warning(
-    resource: str, six: str, fifteen: str, warning: str
+    resource: str, interval: str, error: str, warning: str
 ) -> None:
     """Check the general app warning and the interval labels."""
     data = json.loads((_ROOT / resource).read_text(encoding="utf-8"))
-    labels = data["selector"]["poll_minutes"]["options"]
-    description = data["options"]["step"]["init"]["description"]
-    assert set(labels) == {"6", "15", "30", "60"}
-    assert labels["6"] == six
-    assert labels["15"] == fifteen
+    options = data["options"]
+    init = options["step"]["init"]
+    description = init["description"]
+    assert init["data_description"]["poll_minutes"] == interval
+    assert options["error"]["invalid_poll_minutes"] == error
+    assert "poll_minutes" not in data["selector"]
     assert warning in description
     assert "Grünbeck" in description
 
