@@ -359,8 +359,8 @@ async def test_disconnect_always_releases_transport(
 ) -> None:
     """Close dead sockets and partial attempts even if a leave command fails."""
     owned = Mock(closed=False, close=AsyncMock())
-    client._ws_session = owned
-    client._ws_client = Mock(closed=False) if connected else None
+    monkeypatch.setattr(client, "_ws_session", owned)
+    monkeypatch.setattr(client, "_ws_client", Mock(closed=False) if connected else None)
     leave = AsyncMock(side_effect=ConnectionFailure("test"))
     monkeypatch.setattr(client, "leave_sd", leave)
     if connected:
