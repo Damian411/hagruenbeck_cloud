@@ -15,7 +15,6 @@ from custom_components.gruenbeck_cloud.api.const import (
     DEVICE_SERIES,
 )
 from custom_components.gruenbeck_cloud.api.models import Device
-from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS, GruenbeckCloudSensorEntity
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime, UnitOfVolume
@@ -47,22 +46,20 @@ _REFRESH = {
 
 
 @pytest.fixture(params=sorted(DEVICE_SERIES.values()))
-def device(request: pytest.FixtureRequest) -> ExtendedDevice:
+def device(request: pytest.FixtureRequest) -> Device:
     """Exercise the shared model on each supported series."""
-    return ExtendedDevice.wrap(
-        Device(
-            type=121,
-            has_error=False,
-            id="test-device",
-            series=request.param,
-            serial_number="test-serial",
-            name="test",
-            register=False,
-        )
+    return Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=request.param,
+        serial_number="test-serial",
+        name="test",
+        register=False,
     )
 
 
-def _assert_capture_cleared(device: ExtendedDevice) -> None:
+def _assert_capture_cleared(device: Device) -> None:
     """Check the post-session state without retaining earlier type narrowing."""
     assert device.http_refresh_sample is None
     assert device.websocket_sample is None
@@ -70,7 +67,7 @@ def _assert_capture_cleared(device: ExtendedDevice) -> None:
 
 @pytest.mark.asyncio
 async def test_same_poll_refresh_sample(
-    device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+    device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keep current exclusive fields and prefer the later HTTP update."""
     api = Mock(
@@ -145,7 +142,7 @@ async def test_same_poll_refresh_sample(
 
 
 @pytest.mark.asyncio
-async def test_update_presence_wins(device: ExtendedDevice) -> None:
+async def test_update_presence_wins(device: Device) -> None:
     """Explicit null/invalid values do not fall back to earlier refresh values."""
     device.http_refresh_sample = {
         "mflowmax": 2.32,
@@ -173,14 +170,14 @@ async def test_update_presence_wins(device: ExtendedDevice) -> None:
 @pytest.mark.parametrize(
     "value", [None, True, False, "89", [], float("nan"), float("inf")]
 )
-def test_invalid_raw_values(device: ExtendedDevice, value: object) -> None:
+def test_invalid_raw_values(device: Device, value: object) -> None:
     """Reject nonnumeric and nonfinite raw values without coercion."""
     extras = device.additional_measurements.with_refresh_raw({"hwaterusage0": value})
     assert extras.refresh_hwaterusage0 is None
 
 
 @pytest.mark.asyncio
-async def test_unavailable_update_preserves_refresh(device: ExtendedDevice) -> None:
+async def test_unavailable_update_preserves_refresh(device: Device) -> None:
     """Keep actual refresh data even if the subsequent update is unavailable."""
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         _RAW
@@ -195,7 +192,7 @@ async def test_unavailable_update_preserves_refresh(device: ExtendedDevice) -> N
 
 
 @pytest.mark.asyncio
-async def test_unavailable_update_without_refresh(device: ExtendedDevice) -> None:
+async def test_unavailable_update_without_refresh(device: Device) -> None:
     """A recoverable HTTP failure does not report a retained reading again."""
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         _RAW, sample_date=cloud.dt_util.now().date()
@@ -209,7 +206,7 @@ async def test_unavailable_update_without_refresh(device: ExtendedDevice) -> Non
 
 
 @pytest.mark.asyncio
-async def test_outside_http_session(device: ExtendedDevice) -> None:
+async def test_outside_http_session(device: Device) -> None:
     """Do not capture refresh data or supplement the existing WS fallback."""
     device.update_from_http_response(_REFRESH)
     assert device.http_refresh_sample is None
@@ -220,7 +217,7 @@ async def test_outside_http_session(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_first_refresh_failure_clears_capture(device: ExtendedDevice) -> None:
+async def test_first_refresh_failure_clears_capture(device: Device) -> None:
     """Reset an old capture before a session and clear it after the read."""
     device.http_refresh_sample = {"hwaterusage0": 89}
     api = Mock(
@@ -244,7 +241,7 @@ async def test_first_refresh_failure_clears_capture(device: ExtendedDevice) -> N
 
 
 @pytest.mark.asyncio
-async def test_cancelled_session_clears_capture(device: ExtendedDevice) -> None:
+async def test_cancelled_session_clears_capture(device: Device) -> None:
     """Never retain the in-flight response when the poll is cancelled."""
     api = Mock(
         device=device,
@@ -264,14 +261,14 @@ async def test_cancelled_session_clears_capture(device: ExtendedDevice) -> None:
     read_update.assert_not_awaited()
 
 
-def test_other_device_payload_not_captured(device: ExtendedDevice) -> None:
+def test_other_device_payload_not_captured(device: Device) -> None:
     """Do not use a response with an explicitly mismatched device ID."""
     device.http_refresh_sample = {}
     device.update_from_http_response({"id": "other-device", "hwaterusage0": 89})
     assert device.http_refresh_sample == {}
 
 
-def test_numeric_raw_values_are_not_reinterpreted(device: ExtendedDevice) -> None:
+def test_numeric_raw_values_are_not_reinterpreted(device: Device) -> None:
     """Keep zero and finite signed values without guessing their units or meaning."""
     extras = device.additional_measurements.with_refresh_raw(
         {"hwaterusage0": 0, "minspect": -1, "maverage": 2.5}
@@ -281,7 +278,7 @@ def test_numeric_raw_values_are_not_reinterpreted(device: ExtendedDevice) -> Non
     assert extras.refresh_maverage == 2.5
 
 
-def test_refresh_sensor_descriptions(device: ExtendedDevice) -> None:
+def test_refresh_sensor_descriptions(device: Device) -> None:
     """Assign units only to interpreted refresh fields."""
     descriptions = {desc.key: desc for desc in SENSORS}
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
@@ -337,7 +334,7 @@ def test_refresh_sensor_translations(resource: str) -> None:
         assert key in entities[f"refresh_{key}"]["name"]
 
 
-def test_salt_and_inspection_refresh(device: ExtendedDevice) -> None:
+def test_salt_and_inspection_refresh(device: Device) -> None:
     """Keep inspection independent of maintenance and reject negative consumption."""
     sample = device.additional_measurements.with_refresh_raw(
         {"hsaltusage0": 231, "minspect": 34}
@@ -349,7 +346,7 @@ def test_salt_and_inspection_refresh(device: ExtendedDevice) -> None:
     assert updated.refresh_minspect is None
 
 
-def test_second_refresh_precedence(device: ExtendedDevice) -> None:
+def test_second_refresh_precedence(device: Device) -> None:
     """Keep missing fields, accept zero, and suppress explicitly invalid fields."""
     device.http_refresh_sample = {}
     device.update_from_http_response(_RAW.copy())
@@ -375,7 +372,7 @@ def test_second_refresh_precedence(device: ExtendedDevice) -> None:
     ],
 )
 def test_daily_refresh_values(
-    device: ExtendedDevice,
+    device: Device,
     water: object,
     lime: object,
     expected: tuple[float | None, float | None],
@@ -395,10 +392,10 @@ def _websocket_coordinator(update: object) -> Mock:
     api = Mock(_get_device_infos_request=AsyncMock(return_value=update))
     coordinator = Mock(api=api, _realtime_session=Mock(refresh=AsyncMock()))
 
-    async def read(device: ExtendedDevice) -> object:
+    async def read(device: Device) -> object:
         return await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
 
-    async def fallback(device: ExtendedDevice) -> None:
+    async def fallback(device: Device) -> None:
         await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
             coordinator, device
         )
@@ -409,7 +406,7 @@ def _websocket_coordinator(update: object) -> Mock:
 
 
 @pytest.mark.asyncio
-async def test_websocket_refresh_fallback(device: ExtendedDevice) -> None:
+async def test_websocket_refresh_fallback(device: Device) -> None:
     """Reproduce the empty first response and populated second response."""
     coordinator = _websocket_coordinator({"mrescapa1": 439.0})
     poll = cloud.GruenbeckCloudCoordinator._refresh_websocket_realtime
@@ -451,7 +448,7 @@ async def test_websocket_refresh_fallback(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_push_priority(device: ExtendedDevice) -> None:
+async def test_websocket_push_priority(device: Device) -> None:
     """A partial push wins even when another HTTP refresh follows it."""
     coordinator = _websocket_coordinator({})
 
@@ -516,7 +513,7 @@ async def test_websocket_push_priority(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_explicit_update_values(device: ExtendedDevice) -> None:
+async def test_websocket_explicit_update_values(device: Device) -> None:
     """Never revive a value rejected by the fallback decoder."""
     coordinator = _websocket_coordinator(
         {"mflowmax": None, "hlime0": "invalid", "hwaterusage0": 0}
@@ -537,7 +534,7 @@ async def test_websocket_explicit_update_values(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_failed_update(device: ExtendedDevice) -> None:
+async def test_websocket_failed_update(device: Device) -> None:
     """Keep the current refresh sample if the fallback times out."""
     coordinator = _websocket_coordinator({})
     coordinator.api._get_device_infos_request.side_effect = TimeoutError()
@@ -556,7 +553,7 @@ async def test_websocket_failed_update(device: ExtendedDevice) -> None:
 
 
 @pytest.mark.asyncio
-async def test_websocket_cancel_clears_samples(device: ExtendedDevice) -> None:
+async def test_websocket_cancel_clears_samples(device: Device) -> None:
     """Clear both capture buffers when a poll is interrupted."""
     coordinator = _websocket_coordinator({})
 
@@ -578,7 +575,7 @@ async def test_websocket_cancel_clears_samples(device: ExtendedDevice) -> None:
     ["maverage", "mstddev", "minspect", "hwaterusage0", "hlime0", "hsaltusage0"],
 )
 def test_missing_refresh_does_not_report(
-    key: str, device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+    key: str, device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Only received readings (including repeated values) update reporting time."""
     today = date(2026, 12, 20)
@@ -628,7 +625,7 @@ def test_missing_refresh_does_not_report(
 
 
 def test_missing_refresh_reports_availability_transition(
-    device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+    device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Do not hide connection loss or recovery while a reading is cached."""
     today = date(2026, 12, 20)
@@ -653,7 +650,7 @@ def test_missing_refresh_reports_availability_transition(
 
 @pytest.mark.asyncio
 async def test_empty_update_retains_last_observed_sample(
-    device: ExtendedDevice,
+    device: Device,
 ) -> None:
     """An empty HTTP response does not imply a newly observed sample."""
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
@@ -676,7 +673,7 @@ async def test_empty_update_retains_last_observed_sample(
     ],
 )
 async def test_http_request_builder_preserves_refresh_cycle(
-    device: ExtendedDevice,
+    device: Device,
     monkeypatch: pytest.MonkeyPatch,
     refresh_responses: list[dict[str, int] | str],
     average: int,

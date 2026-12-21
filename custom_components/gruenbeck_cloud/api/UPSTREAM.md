@@ -4,7 +4,7 @@ This private package is imported from [pygruenbeck_cloud 1.3.3](https://github.c
 
 Two imports in `models.py` are package-relative. In `pygruenbeck_cloud.py`, discovery accepts softliQ C, D, SE, LB and ME and skips malformed series entries (#46). The typing marker is also retained. The integration uses this local package exclusively (issue #57, migration step 2). The manifest declares the required model dependencies explicitly; HTTP and URL handling continue to use Home Assistant's aiohttp and yarl versions.
 
-The following Git blob IDs document the source and local copies:
+The following Git blob IDs document the source and initial local copies (before Phase 2 refactoring):
 
 | File | Upstream | Local |
 | --- | --- | --- |
@@ -21,3 +21,11 @@ The following Git blob IDs document the source and local copies:
 The initial vendoring tests adapt selected upstream assertions for login, device discovery, and SD/SE device/parameter decoding from `tests/pygruenbeck_cloud_test.py`. They use synthetic inputs and a mocked HTTP transport rather than the upstream local HTTP servers. The recorded upstream authentication responses and cookies are intentionally not copied. Migration step 3 adds direct tests of the vendored client for authentication, HTTP transport, device and parameter operations, and SignalR. All tests use synthetic responses in the existing network-isolated pytest job. See the [API migration validation notes](../../../docs/api-migration-validation.md) for coverage, known limitations, and outstanding real-device validation.
 
 Formatting, lint, and typing hooks exclude only the five imported Python files so this initial copy can be reviewed against upstream without unrelated changes. New tests and all existing integration code remain subject to the existing checks. Review and remove these narrow exceptions when intentionally maintaining or refactoring the imported code.
+
+## Phase 2: Device model consolidation (#96)
+
+The local `Device` owns the typed measurements and current-poll captures; no parallel device subclass is needed. Partial device details and realtime frames use the existing field aliases and decoders for supplied values only. Unchanged typed histories, alarms and parameters are not serialized into API payloads again. The integration replaces cached nested objects rather than mutating shared history rows.
+
+A parameter GET remains a complete sample (including supported-field discovery). A successful PATCH merges only fields in the confirmed response and preserves previously reported parameter keys until the next complete read. Missing details retain their last values without reporting new measurements; explicit nulls and invalid values retain the existing decoder behavior. Current-poll HTTP and WebSocket capture, priority and fallback rules remain distinct.
+
+The original MIT license and attribution still apply. The model dependency removal is outside this change.

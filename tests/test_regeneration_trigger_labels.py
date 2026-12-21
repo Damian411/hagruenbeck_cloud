@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from custom_components.gruenbeck_cloud.extra_measurements import ExtraMeasurements
+from custom_components.gruenbeck_cloud.api.measurements import ExtraMeasurements
 
 
 def test_trigger_labels() -> None:

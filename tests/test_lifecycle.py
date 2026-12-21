@@ -24,7 +24,6 @@ from custom_components.gruenbeck_cloud.const import (
     DOMAIN,
     EVENT_DEVICE_ALERT,
 )
-from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -269,16 +268,14 @@ def test_alarm_events() -> None:
 @pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
 async def test_partial_http_fallback(series: str) -> None:
     """Keep old missing values but never overwrite newly received zero or false."""
-    device = ExtendedDevice.wrap(
-        Device(
-            type=121,
-            has_error=False,
-            id="test-device",
-            series=series,
-            serial_number="test-serial",
-            name="test",
-            register=False,
-        )
+    device = Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=series,
+        serial_number="test-serial",
+        name="test",
+        register=False,
     )
     device.realtime = DeviceRealtimeInfo(
         soft_water_quantity=123, remaining_capacity_volume=45
@@ -287,7 +284,7 @@ async def test_partial_http_fallback(series: str) -> None:
         {"mlime": 37, "msaltrange": True, "mstep1": True}, partial=False
     )
 
-    async def refresh(dev: ExtendedDevice) -> None:
+    async def refresh(dev: Device) -> None:
         """Simulate a valid but incomplete HTTP sample."""
         dev.realtime = DeviceRealtimeInfo(remaining_capacity_volume=0)
         dev.additional_measurements = dev.additional_measurements.with_realtime(

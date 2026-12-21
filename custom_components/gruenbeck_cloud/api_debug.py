@@ -514,8 +514,6 @@ class _ApiPayloadFilter(logging.Filter):
                 _log_ws_message(record.args)
 
 
-# A registered Logger is required because the library includes the device
-# logger in Device.to_dict()/from_dict() and may copy it during decoding.
-# Filters on this specific logger run before propagation to any handler.
+# Keep the registered logger so filters run before propagation to any handler.
 API_LOGGER = logging.getLogger(f"{__name__}.library")
 API_LOGGER.addFilter(_ApiPayloadFilter())

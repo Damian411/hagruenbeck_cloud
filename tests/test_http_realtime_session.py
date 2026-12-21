@@ -14,6 +14,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     ResponseStatusError,
     TransportError,
 )
+from custom_components.gruenbeck_cloud.api.models import Device
 
 
 @pytest.fixture
@@ -133,11 +134,13 @@ async def test_task_cancel_during_wait(
 @pytest.mark.asyncio
 async def test_update_deadline_clears_previous_sample() -> None:
     """A blocked /update becomes unknown and other device data stays usable."""
-    device = Mock()
+    device = Device(
+        121, False, "test-device", "softliQ.SE", "test-serial", "test", False
+    )
     device.realtime = cloud._realtime_from_update({"mresidcap1": 77})
     coordinator = Mock()
 
-    async def blocked_read(_: Mock) -> None:
+    async def blocked_read(_: Device) -> None:
         await asyncio.Event().wait()
 
     coordinator.api.get_http_realtime = AsyncMock(side_effect=blocked_read)

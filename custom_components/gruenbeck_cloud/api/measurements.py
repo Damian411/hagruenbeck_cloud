@@ -1,13 +1,10 @@
-"""Preserve additional cloud fields outside the pinned library's data model."""
+"""Decode additional device measurements and current-poll observations."""
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 import math
 from typing import Any
-
-from .api.const import API_WS_RESPONSE_TYPE_DATA, API_WS_RESPONSE_TYPE_DATA_TARGETS
-from .api.models import Device
 
 _HTTP_REFRESH_FIELDS = frozenset(
     {
@@ -94,7 +91,7 @@ def _installed_on(value: object) -> date | None:
     return None
 
 
-def _numeric_realtime(data: dict[str, Any]) -> dict[str, Any]:
+def numeric_realtime(data: dict[str, Any]) -> dict[str, Any]:
     """Do not let Boolean variants of numeric fields enter the library model."""
     return {
         key: None
@@ -128,6 +125,7 @@ class ExtraMeasurements:
     refresh_mcountregservice: int | float | None = None
     refresh_mregpercent1: int | float | None = None
 
+    detail_unchanged_fields: frozenset[str] = frozenset()
     refresh_sample_date: date | None = None
     refresh_unchanged_fields: frozenset[str] = frozenset()
 
@@ -175,12 +173,42 @@ class ExtraMeasurements:
             ),
         )
 
-    def with_parameters(self, data: dict[str, Any]) -> ExtraMeasurements:
-        """Replace raw parameters after an existing parameter request."""
+    def with_details(self, data: dict[str, Any]) -> ExtraMeasurements:
+        """Merge detail fields and record which values were not observed."""
         return replace(
             self,
-            inspection_parameter=_nonnegative_integer(data.get("pinspect")),
-            hygiene_interval_parameter=_nonnegative_integer(data.get("phdist")),
+            installed_on=_installed_on(data["installedOn"])
+            if "installedOn" in data
+            else self.installed_on,
+            device_status_code=_nonnegative_integer(data["estatus"])
+            if "estatus" in data
+            else self.device_status_code,
+            calculated_regeneration_time=_clock_time(data["calcRegMo1"])
+            if "calcRegMo1" in data
+            else self.calculated_regeneration_time,
+            detail_unchanged_fields=frozenset(
+                name
+                for key, name in (
+                    ("installedOn", "installed_on"),
+                    ("estatus", "device_status_code"),
+                    ("calcRegMo1", "calculated_regeneration_time"),
+                )
+                if key not in data
+            ),
+        )
+
+    def with_parameters(
+        self, data: dict[str, Any], *, partial: bool = False
+    ) -> ExtraMeasurements:
+        """Replace a parameter read or merge a confirmed write response."""
+        return replace(
+            self,
+            inspection_parameter=_nonnegative_integer(data.get("pinspect"))
+            if not partial or "pinspect" in data
+            else self.inspection_parameter,
+            hygiene_interval_parameter=_nonnegative_integer(data.get("phdist"))
+            if not partial or "phdist" in data
+            else self.hygiene_interval_parameter,
         )
 
     def with_realtime(self, data: object, *, partial: bool) -> ExtraMeasurements:
@@ -209,83 +237,8 @@ class ExtraMeasurements:
         )
 
 
-class ExtendedDevice(Device):
-    """Retain extra fields without modifying the upstream dataclass schema."""
-
-    additional_measurements: ExtraMeasurements = ExtraMeasurements()
-    # Only collect allowlisted fields during the current poll.
-    http_refresh_sample: dict[str, Any] | None = None
-    websocket_sample: dict[str, Any] | None = None
-
-    @classmethod
-    def wrap(cls, device: Device) -> ExtendedDevice:
-        """Keep all upstream fields and preserve an already extended device."""
-        if isinstance(device, cls):
-            return device
-        return cls(
-            **{field.name: getattr(device, field.name) for field in fields(Device)}
-        )
-
-    def update_from_dict(self, data: dict) -> ExtendedDevice:
-        """Carry extra measurements over the library's device replacement."""
-        updated = self.wrap(super().update_from_dict(data))
-        updated.additional_measurements = replace(
-            self.additional_measurements,
-            installed_on=_installed_on(data.get("installedOn")),
-            device_status_code=_nonnegative_integer(data.get("estatus")),
-            calculated_regeneration_time=_clock_time(data.get("calcRegMo1")),
-        )
-        return updated
-
-    def update_from_http_response(self, data: dict[str, Any]) -> Device:
-        """Observe an existing realtime refresh response, never request another."""
-        updated = super().update_from_http_response(_numeric_realtime(data))
-        if data.get("id", self.id) in (self.id, self.serial_number):
-            self.additional_measurements = self.additional_measurements.with_realtime(
-                data, partial=True
-            )
-            if self.http_refresh_sample is not None:
-                # Only absent keys may fall back to the first response.
-                for key in _HTTP_REFRESH_FIELDS.intersection(data):
-                    value = data[key]
-                    if isinstance(value, (int, float, str)):
-                        self.http_refresh_sample[key] = value
-                    else:
-                        self.http_refresh_sample[key] = None
-        return updated
-
-    def update_from_ws_response(self, data: dict[str, Any]) -> Device:
-        """Use the original library validation and retain accepted push fields."""
-        arguments = data.get("arguments")
-        if (
-            data.get("type") != API_WS_RESPONSE_TYPE_DATA
-            or data.get("target") not in API_WS_RESPONSE_TYPE_DATA_TARGETS
-            or not isinstance(arguments, list)
-            or not arguments
-            or not all(isinstance(message, dict) for message in arguments)
-        ):
-            return super().update_from_ws_response(data)
-        # The upstream method verifies each message's serial number. Only update
-        # additional fields after that method has successfully accepted the frame.
-        updated = super().update_from_ws_response(
-            {**data, "arguments": [_numeric_realtime(message) for message in arguments]}
-        )
-        for message in arguments:
-            if self.websocket_sample is not None:
-                # A later HTTP refresh must not overwrite an accepted push.
-                for key in _HTTP_REFRESH_FIELDS.intersection(message):
-                    value = message[key]
-                    self.websocket_sample[key] = (
-                        value if isinstance(value, (int, float, str)) else None
-                    )
-            self.additional_measurements = self.additional_measurements.with_realtime(
-                message, partial=True
-            )
-        return updated
-
-
-def extra_measurements(device: Device) -> ExtraMeasurements:
-    """Return a typed snapshot even when a plain upstream Device is supplied."""
-    if isinstance(device, ExtendedDevice):
-        return device.additional_measurements
-    return ExtraMeasurements()
+def capture_refresh_fields(sample: dict[str, Any], data: dict[str, Any]) -> None:
+    """Collect only allowlisted fields observed in the active poll."""
+    for key in _HTTP_REFRESH_FIELDS.intersection(data):
+        value = data[key]
+        sample[key] = value if isinstance(value, (int, float, str)) else None
