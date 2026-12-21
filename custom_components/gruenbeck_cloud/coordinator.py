@@ -225,30 +225,55 @@ class _GruenbeckCloudApi(RealtimeCloud):
         # this independent read with the automatic session's refresh sample.
         await self._get_device_infos_request(device, "update")
 
+    async def read_http_update(self, device: Device) -> Any:
+        """Read the raw update for deferred HTTP sample decoding."""
+        return await self._get_device_infos_request(device, "update")
+
     async def get_http_realtime(self, device: Device) -> DeviceRealtimeInfo:
         """Read device measurements without starting a realtime session."""
         data = await self._get_device_infos_request(device, "update")
-        refresh_sample = device.http_refresh_sample
-        if (
-            refresh_sample is not None or device.websocket_sample is not None
-        ) and not isinstance(data, dict):
-            data = {}
-        if refresh_sample is not None and isinstance(data, dict):
-            # Explicit /update values, even null/invalid ones, take precedence.
-            supplemented = sorted(refresh_sample.keys() - data.keys())
-            debug_snapshot(
-                "HTTP refresh supplement",
-                lambda: {"missing_update_fields": supplemented},
-            )
-            data = refresh_sample | data
-        realtime = _realtime_from_update(data)
-        extras = device.additional_measurements.with_realtime(data, partial=False)
-        device.additional_measurements = extras.with_refresh_raw(
-            data if refresh_sample is not None else None,
-            sample_date=dt_util.now().date() if refresh_sample is not None else None,
-        )
-        return realtime
+        return _decode_http_realtime(device, data)
 
+
+def _decode_http_realtime(device: Device, data: Any) -> DeviceRealtimeInfo:
+    """Combine the current update with all observed refresh fields."""
+    refresh_sample = device.http_refresh_sample
+    if (
+        refresh_sample is not None or device.websocket_sample is not None
+    ) and not isinstance(data, dict):
+        data = {}
+    if refresh_sample is not None and isinstance(data, dict):
+        # Explicit /update values, even null/invalid ones, take precedence.
+        supplemented = sorted(refresh_sample.keys() - data.keys())
+        debug_snapshot(
+            "HTTP refresh supplement",
+            lambda: {"missing_update_fields": supplemented},
+        )
+        data = refresh_sample | data
+    realtime = _realtime_from_update(data)
+    extras = device.additional_measurements.with_realtime(data, partial=False)
+    device.additional_measurements = extras.with_refresh_raw(
+        data if refresh_sample is not None else None,
+        sample_date=dt_util.now().date() if refresh_sample is not None else None,
+    )
+    return realtime
+
+
+def _apply_http_failure(device: Device, logger: logging.Logger) -> None:
+    """Keep current refresh diagnostics after a recoverable update failure."""
+    device.realtime = DeviceRealtimeInfo()
+    extras = device.additional_measurements.with_realtime(None, partial=False)
+    device.additional_measurements = extras
+    if device.websocket_sample is not None:
+        _apply_websocket_sample(device)
+    else:
+        device.additional_measurements = extras.with_refresh_raw(
+            device.http_refresh_sample,
+            sample_date=dt_util.now().date()
+            if device.http_refresh_sample is not None
+            else None,
+        )
+    logger.debug("HTTP measurements unavailable")
 
 @contextmanager
 def _service_api_errors() -> Iterator[None]:
@@ -650,19 +675,30 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             ValidationError,
             ValueError,
         ):
-            device.realtime = DeviceRealtimeInfo()
-            extras = device.additional_measurements.with_realtime(None, partial=False)
-            device.additional_measurements = extras
-            if device.websocket_sample is not None:
-                _apply_websocket_sample(device)
-            else:
-                device.additional_measurements = extras.with_refresh_raw(
-                    device.http_refresh_sample,
-                    sample_date=dt_util.now().date()
-                    if device.http_refresh_sample is not None
-                    else None,
-                )
-            self.logger.debug("HTTP measurements unavailable")
+            _apply_http_failure(device, self.logger)
+
+    async def _read_http_update(self, device: Device) -> dict[str, Any] | None:
+        """Read the update before retries, without decoding it prematurely."""
+        try:
+            async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                data = await self.api.read_http_update(device)
+        except (AuthenticationError, ConnectionFailure):
+            raise
+        except (ClientError, ApiError, TimeoutError, ValidationError, ValueError):
+            return None
+        return data if isinstance(data, dict) else {}
+
+    def _apply_http_update(
+        self, device: Device, data: dict[str, Any] | None
+    ) -> None:
+        """Decode once after retries, maintaining explicit update precedence."""
+        if data is not None:
+            try:
+                device.realtime = _decode_http_realtime(device, data)
+                return
+            except (ValidationError, ValueError):
+                pass
+        _apply_http_failure(device, self.logger)
 
     async def _async_update_data(self) -> Device:
         """Update regularly data from API."""
@@ -717,11 +753,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if self.http_only:
                 self._ensure_shutdown_listener()
                 http_refreshed = await self._http_realtime_session.refresh(
-                    partial(
-                        self._refresh_http_realtime,
-                        device,
-                        request_timeout=HTTP_REALTIME_REQUEST_TIMEOUT,
-                    )
+                    partial(self._read_http_update, device),
+                    partial(self._apply_http_update, device),
                 )
 
             if now >= self._next_history_refresh or today != self._history_date:

@@ -668,8 +668,9 @@ async def test_empty_update_retains_last_observed_sample(
     ("refresh_responses", "average", "retained"),
     [
         ([{"maverage": 352}], 352, False),
-        ([{}, {"maverage": 352}], 352, False),
-        (["", {}], 316, True),
+        ([{}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
+        (["", {}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
+        (["", {}, {}], 316, True),
     ],
 )
 async def test_http_request_builder_preserves_refresh_cycle(
@@ -689,7 +690,8 @@ async def test_http_request_builder_preserves_refresh_cycle(
         api, "_get_web_access_token", AsyncMock(return_value="synthetic-token")
     )
     timeline: list[tuple[str, str | int]] = []
-    responses = iter([*refresh_responses, {}])
+    update_data = {"mrescapa1": 1177, "hwaterusage0": 0}
+    responses = iter([refresh_responses[0], update_data, *refresh_responses[1:]])
 
     async def request(**kwargs: Any) -> dict[str, int] | str:
         timeline.append(("request", kwargs["url"].path))
@@ -701,18 +703,27 @@ async def test_http_request_builder_preserves_refresh_cycle(
     monkeypatch.setattr(api, "_http_request", request)
     monkeypatch.setattr(realtime, "sleep", delay)
 
-    async def read_update() -> None:
-        device.realtime = await api.get_http_realtime(device)
+    coordinator = Mock(api=api)
+
+    async def read_update() -> dict[str, Any] | None:
+        return await cloud.GruenbeckCloudCoordinator._read_http_update(
+            coordinator, device
+        )
+
+    def apply_update(data: dict[str, Any] | None) -> None:
+        cloud.GruenbeckCloudCoordinator._apply_http_update(coordinator, device, data)
 
     session = realtime.HttpRealtimeSession(api)
-    assert await session.refresh(read_update)
+    assert await session.refresh(read_update, apply_update)
     refresh_path = f"/api/devices/{device.id}/realtime/refresh"
     update_path = f"/api/devices/{device.id}/update"
     expected: list[tuple[str, str | int]] = [("request", refresh_path), ("wait", 10)]
-    if len(refresh_responses) == 2:
-        expected.extend([("request", refresh_path), ("wait", 5)])
     expected.append(("request", update_path))
+    for _ in refresh_responses[1:]:
+        expected.extend([("wait", 2), ("request", refresh_path)])
     assert timeline == expected
+    assert device.realtime.remaining_capacity_volume == 1177
+    assert device.additional_measurements.refresh_hwaterusage0 == 0
     assert device.additional_measurements.refresh_maverage == average
     assert (
         "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields
