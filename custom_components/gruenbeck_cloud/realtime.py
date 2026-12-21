@@ -38,7 +38,7 @@ _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
 _HTTP_REALTIME_FIRST_WAIT_SECONDS = 10
-_HTTP_REALTIME_SECOND_WAIT_SECONDS = 5
+_HTTP_REALTIME_RETRY_WAIT_SECONDS = 2
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -52,8 +52,12 @@ class HttpRealtimeSession:
         self._lock = asyncio.Lock()
         self._closed = False
 
-    async def refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
-        """Request realtime data, then read /update exactly once when possible."""
+    async def refresh(
+        self,
+        read_update: Callable[[], Awaitable[dict[str, Any] | None]],
+        apply_update: Callable[[dict[str, Any] | None], None] | None = None,
+    ) -> bool:
+        """Read /update once and apply the sample after conditional refreshes."""
         async with self._lock:
             if self._closed:
                 raise ClientStateError("HTTP realtime session is closed")
@@ -61,7 +65,7 @@ class HttpRealtimeSession:
             if device is not None:
                 device.http_refresh_sample = {}
             try:
-                return await self._refresh(read_update)
+                return await self._refresh(read_update, apply_update)
             finally:
                 if device is not None:
                     device.http_refresh_sample = None
@@ -72,24 +76,25 @@ class HttpRealtimeSession:
         async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
             return await self.api.refresh_sd()
 
-    async def _refresh(self, read_update: Callable[[], Awaitable[None]]) -> bool:
-        """Return whether the first refresh succeeded, not whether data is fresh."""
+    async def _refresh(
+        self,
+        read_update: Callable[[], Awaitable[dict[str, Any] | None]],
+        apply_update: Callable[[dict[str, Any] | None], None] | None,
+    ) -> bool:
+        """Return whether the first refresh request succeeded."""
         started = monotonic()
-        stage = "refresh 1"
         refreshed = False
         first_has_data = False
         second_attempted = False
+        second_has_data = False
+        third_attempted = False
+        third_has_data = False
         wait_seconds = 0
-        try:
+
+        async def try_refresh(number: int) -> bool | None:
+            """Distinguish an empty response from a recoverable request error."""
             try:
-                first_has_data = await self._request_refresh(1)
-                refreshed = True
-                await sleep(_HTTP_REALTIME_FIRST_WAIT_SECONDS)
-                wait_seconds += _HTTP_REALTIME_FIRST_WAIT_SECONDS
-                if not first_has_data:
-                    stage = "refresh 2"
-                    second_attempted = True
-                    await self._request_refresh(2)
+                return await self._request_refresh(number)
             except AuthenticationError:
                 raise
             except (
@@ -100,11 +105,32 @@ class HttpRealtimeSession:
                 ValueError,
                 TypeError,
             ) as err:
-                _LOGGER.debug("HTTP realtime %s failed: %s", stage, type(err).__name__)
-            if second_attempted:
-                await sleep(_HTTP_REALTIME_SECOND_WAIT_SECONDS)
-                wait_seconds += _HTTP_REALTIME_SECOND_WAIT_SECONDS
-            await read_update()
+                _LOGGER.debug(
+                    "HTTP realtime refresh %s failed: %s", number, type(err).__name__
+                )
+                return None
+
+        try:
+            first = await try_refresh(1)
+            refreshed = first is not None
+            first_has_data = bool(first)
+            if refreshed:
+                await sleep(_HTTP_REALTIME_FIRST_WAIT_SECONDS)
+                wait_seconds += _HTTP_REALTIME_FIRST_WAIT_SECONDS
+            update = await read_update()
+            if first is False:
+                await sleep(_HTTP_REALTIME_RETRY_WAIT_SECONDS)
+                wait_seconds += _HTTP_REALTIME_RETRY_WAIT_SECONDS
+                second_attempted = True
+                second = await try_refresh(2)
+                second_has_data = bool(second)
+                if second is False:
+                    await sleep(_HTTP_REALTIME_RETRY_WAIT_SECONDS)
+                    wait_seconds += _HTTP_REALTIME_RETRY_WAIT_SECONDS
+                    third_attempted = True
+                    third_has_data = bool(await try_refresh(3))
+            if apply_update is not None:
+                apply_update(update)
         finally:
             debug_snapshot(
                 "HTTP realtime session",
@@ -113,6 +139,9 @@ class HttpRealtimeSession:
                     "refresh_succeeded": refreshed,
                     "first_refresh_has_data": first_has_data,
                     "second_refresh_attempted": second_attempted,
+                    "second_refresh_has_data": second_has_data,
+                    "third_refresh_attempted": third_attempted,
+                    "third_refresh_has_data": third_has_data,
                     "wait_seconds": wait_seconds,
                 },
             )

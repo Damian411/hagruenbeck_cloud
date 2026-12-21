@@ -153,7 +153,8 @@ async def test_poll_plan_does_not_change_api_calls(
         _next_parameter_refresh=0.0,
         _next_history_refresh=0.0,
         _history_date=None,
-        _refresh_http_realtime=AsyncMock(),
+        _read_http_update=AsyncMock(),
+        _apply_http_update=Mock(),
         _refresh_websocket_realtime=AsyncMock(return_value=True),
         _refresh_measurement_history=AsyncMock(),
     )
@@ -166,16 +167,18 @@ async def test_poll_plan_does_not_change_api_calls(
     if http_only:
         coordinator._http_realtime_session.refresh.assert_awaited_once()
         read_update = coordinator._http_realtime_session.refresh.await_args.args[0]
-        await read_update()
-        coordinator._refresh_http_realtime.assert_awaited_once_with(
-            device, request_timeout=10
-        )
+        update = await read_update()
+        apply_update = coordinator._http_realtime_session.refresh.await_args.args[1]
+        apply_update(update)
+        coordinator._read_http_update.assert_awaited_once_with(device)
+        coordinator._apply_http_update.assert_called_once_with(device, update)
         coordinator._refresh_websocket_realtime.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
     else:
         coordinator._http_realtime_session.refresh.assert_not_awaited()
-        coordinator._refresh_http_realtime.assert_not_awaited()
+        coordinator._read_http_update.assert_not_awaited()
+        coordinator._apply_http_update.assert_not_called()
         coordinator._refresh_websocket_realtime.assert_awaited_once_with(device)
     assert ("Runtime diagnostics [poll plan]" in caplog.text) == (
         debug_level == logging.DEBUG

@@ -11,7 +11,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     ConnectionFailure,
     RequestTimeoutError,
 )
-from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
+from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
     _async_remove_legacy_temperature_entity,
@@ -198,9 +198,7 @@ async def test_poll_paths(
         connected=False,
         get_device_infos=AsyncMock(return_value=device),
         get_device_infos_parameters=AsyncMock(return_value=device),
-        get_http_realtime=AsyncMock(
-            return_value=cloud._realtime_from_update({"mresidcap1": 38})
-        ),
+        read_http_update=AsyncMock(return_value={"mresidcap1": 38}),
         get_water_temperature=AsyncMock(return_value=-9.0),
         enter_sd=AsyncMock(),
         refresh_sd=AsyncMock(return_value=False),
@@ -218,10 +216,11 @@ async def test_poll_paths(
     coordinator._refresh_measurement_history = AsyncMock()
     coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
-    coordinator._refresh_http_realtime = lambda dev, **kwargs: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
-            coordinator, dev, **kwargs
-        )
+    coordinator._read_http_update = lambda dev: (
+        cloud.GruenbeckCloudCoordinator._read_http_update(coordinator, dev)
+    )
+    coordinator._apply_http_update = lambda dev, data: (
+        cloud.GruenbeckCloudCoordinator._apply_http_update(coordinator, dev, data)
     )
     wait = AsyncMock()
     monkeypatch.setattr(realtime, "sleep", wait)
@@ -234,15 +233,17 @@ async def test_poll_paths(
     assert coordinator._next_parameter_refresh == 3700
     if http_only:
         assert result.realtime.remaining_capacity_percentage == 38
-        api.get_http_realtime.assert_awaited_once_with(device)
+        api.read_http_update.assert_awaited_once_with(device)
         assert api.mock_calls == [
             call.get_device_infos(),
             call.get_device_infos_parameters(),
             call.refresh_sd(),
             call.wait(10),
+            call.read_http_update(device),
+            call.wait(2),
             call.refresh_sd(),
-            call.wait(5),
-            call.get_http_realtime(device),
+            call.wait(2),
+            call.refresh_sd(),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
             device, 100.0, "HTTP + Realtime"
@@ -252,7 +253,7 @@ async def test_poll_paths(
     else:
         assert coordinator.update_interval == timedelta(minutes=30)
         coordinator._refresh_websocket_realtime.assert_awaited_once_with(device)
-        api.get_http_realtime.assert_not_awaited()
+        api.read_http_update.assert_not_awaited()
         api.enter_sd.assert_not_awaited()
         api.refresh_sd.assert_not_awaited()
         api.realtime_off.assert_not_awaited()
@@ -283,13 +284,15 @@ async def test_history_schedule_and_no_websocket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Poll details each cycle, history hourly and on the next local date."""
-    device = Mock()
+    device = Device(
+        121, False, "test-device", "softliQ.SE", "test-serial", "test", False
+    )
     api = Mock()
     api.device = device
     api.connected = False
     api.get_device_infos = AsyncMock(return_value=device)
     api.get_device_infos_parameters = AsyncMock(return_value=device)
-    api.get_http_realtime = AsyncMock(return_value=DeviceRealtimeInfo())
+    api.read_http_update = AsyncMock(return_value={})
     api.get_device_water_measurements = AsyncMock(return_value=device)
     api.get_device_salt_measurements = AsyncMock(return_value=device)
     api.enter_sd = AsyncMock()
@@ -307,10 +310,11 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_history_refresh = 0
     coordinator._history_date = None
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
-    coordinator._refresh_http_realtime = lambda dev, **kwargs: (
-        cloud.GruenbeckCloudCoordinator._refresh_http_realtime(
-            coordinator, dev, **kwargs
-        )
+    coordinator._read_http_update = lambda dev: (
+        cloud.GruenbeckCloudCoordinator._read_http_update(coordinator, dev)
+    )
+    coordinator._apply_http_update = lambda dev, data: (
+        cloud.GruenbeckCloudCoordinator._apply_http_update(coordinator, dev, data)
     )
     monkeypatch.setattr(realtime, "sleep", AsyncMock())
     coordinator._refresh_measurement_history = lambda now, today: (
@@ -326,7 +330,7 @@ async def test_history_schedule_and_no_websocket(
     clock.return_value = 1000.0
     await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
     assert api.get_device_infos.await_count == 2
-    assert api.get_http_realtime.await_count == 2
+    assert api.read_http_update.await_count == 2
     api.get_device_infos_parameters.assert_awaited_once()
     api.get_device_water_measurements.assert_awaited_once()
     api.get_device_salt_measurements.assert_awaited_once()
@@ -343,10 +347,10 @@ async def test_history_schedule_and_no_websocket(
     assert coordinator.update_interval == timedelta(minutes=15)
     coordinator._refresh_websocket_realtime.assert_not_called()
     api.enter_sd.assert_not_awaited()
-    assert api.refresh_sd.await_count == 8
+    assert api.refresh_sd.await_count == 12
     api.realtime_off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
-    assert api.get_http_realtime.await_count == 4
+    assert api.read_http_update.await_count == 4
     api.connect.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
     api.close.assert_awaited_once()
