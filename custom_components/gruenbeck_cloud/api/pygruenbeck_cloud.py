@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections import deque
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from copy import deepcopy
 import dataclasses
 from datetime import datetime
 import hashlib
 import json
-from json import JSONDecodeError
 import random
 import re
 import socket
@@ -82,11 +81,18 @@ from .models import DailyUsageEntry, Device, GruenbeckAuthToken
 from .parameter_writes import prepare_parameter_write
 
 
+def decode_signalr_record(raw: str) -> dict[str, Any] | None:
+    """Decode a single SignalR JSON object without exposing malformed payloads."""
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 class PyGruenbeckCloud:
     """Class for communicate with the Grünbeck cloud."""
 
-    _ws_session: ClientSession | None = None
-    _ws_client: ClientWebSocketResponse | None = None
     _auth_token: GruenbeckAuthToken | None = None
     _device: Device | None = None
 
@@ -98,6 +104,8 @@ class PyGruenbeckCloud:
         # Lazily create an owned HTTP session unless one is supplied by the caller.
         self.session: ClientSession | None = None
         self._close_session = False
+        self._ws_session: ClientSession | None = None
+        self._ws_client: ClientWebSocketResponse | None = None
         self._token_renewal_lock = asyncio.Lock()
         self._reported_parameter_keys: frozenset[str] | None = None
 
@@ -706,8 +714,10 @@ class PyGruenbeckCloud:
         """Return if we are connected to WebSocket."""
         return self._ws_client is not None and not self._ws_client.closed
 
-    async def connect(self) -> None:
-        """Connect to the WebSocket."""
+    async def connect(
+        self, prepare: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
+        """Open the socket and optionally await its reader before entering."""
         if self.connected:
             return
 
@@ -738,6 +748,8 @@ class PyGruenbeckCloud:
             )
             # Send initial Message
             await self._ws_client.send_str(API_WS_INITIAL_MESSAGE)
+            if prepare is not None:
+                await prepare()
             await self.enter_sd()
             await self.refresh_sd()
         except TimeoutError:
@@ -753,54 +765,68 @@ class PyGruenbeckCloud:
         except ClientError:
             raise TransportError("WebSocket request failed") from None
 
-    async def listen(self, callback: Callable[[Device], None]) -> None:
-        """Listen for WebSocket messages."""
-        if not self._ws_client or not self.connected:
+    async def connect_with_listener(
+        self, prepare: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Open a connection with a handshake gate scoped to this attempt."""
+        await self.connect(prepare=prepare)
+
+    async def websocket_messages(self) -> AsyncIterator[str]:
+        """Yield text messages from the current socket to its sole reader."""
+        ws = self._ws_client
+        if ws is None or ws.closed:
             raise ConnectionFailure("We are not connected to WebSocket")
-
-        while not self._ws_client.closed:
-            ws_msg = await self._ws_client.receive()
-            self.logger.debug("WebSocket Message received: %s", ws_msg.data)
-
-            if ws_msg.type == WSMsgType.ERROR:
-                raise ConnectionFailure("WebSocket connection failed")
-
-            if ws_msg.type == WSMsgType.TEXT:
-                try:
-                    # There is a "%1E = Record Separator" char at the end of the string!
-                    response = json.loads(ws_msg.data.strip())
-
-                    if isinstance(response, (dict, list)):
-                        self._response_log.append(
-                            {
-                                "ws_type": str(ws_msg.type),
-                                "ws_data": api_debug.redact_payload(response),
-                            }
-                        )
-
-                    if response:
-                        device = self.device.update_from_ws_response(data=response)  # type: ignore[union-attr]  # noqa: E501
-                        callback(device)
-                    else:
-                        self.logger.debug("Skipping empty response: %s", response)
-                except JSONDecodeError:
-                    self.logger.debug(
-                        "Skipping invalid JSON response: %s", ws_msg.data.strip()
-                    )
-
-            if ws_msg.type == WSMsgType.BINARY:
+        while not ws.closed:
+            message = await ws.receive()
+            if message.type == WSMsgType.TEXT:
+                yield message.data
+            elif message.type == WSMsgType.BINARY:
                 raise ResponseError("WebSocket response is binary type")
+            elif message.type in (
+                WSMsgType.ERROR,
+                WSMsgType.CLOSE,
+                WSMsgType.CLOSED,
+                WSMsgType.CLOSING,
+            ):
+                raise ConnectionFailure("WebSocket connection closed or failed")
 
-            if ws_msg.type in (WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.CLOSING):
-                raise ConnectionFailure("WebSocket connection has been closed")
+    async def send_websocket_ping(self) -> None:
+        """Reply to a SignalR ping on the currently owned socket."""
+        ws = self._ws_client
+        if ws is not None and not ws.closed:
+            await ws.send_str('{"type":6}\x1e')
+
+    async def listen(self, callback: Callable[[Device], None]) -> None:
+        """Compatibility listener using the same transport and record decoder."""
+        async for message in self.websocket_messages():
+            self.logger.debug("WebSocket Message received: %s", message)
+            for raw in message.split("\x1e"):
+                response = decode_signalr_record(raw)
+                if response is None:
+                    continue
+                self._response_log.append(
+                    {
+                        "ws_type": str(WSMsgType.TEXT),
+                        "ws_data": api_debug.redact_payload(response),
+                    }
+                )
+                if response and self.device is not None:
+                    callback(self.device.update_from_ws_response(data=response))
+
+    async def close_websocket(self) -> None:
+        """Discard the owned websocket transport without issuing a device command."""
+        session, self._ws_session = self._ws_session, None
+        self._ws_client = None
+        if session is not None and not session.closed:
+            await session.close()
 
     async def disconnect(self) -> None:
-        """Close open connections."""
-        if not self._ws_session or not self.connected:
-            return
-
-        await self.leave_sd()
-        await self._ws_session.close()
+        """Leave a connected device and always discard the owned transport."""
+        try:
+            if self.connected:
+                await self.leave_sd()
+        finally:
+            await self.close_websocket()
 
     async def _get_ws_tokens(self) -> list[str]:
         """Get new WebSocket tokens."""

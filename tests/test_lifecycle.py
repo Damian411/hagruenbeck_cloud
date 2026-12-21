@@ -9,6 +9,7 @@ import pytest
 
 from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
@@ -350,6 +351,8 @@ async def test_failed_leave_closes_connection(received: bool) -> None:
         session._done.set()
 
     api.connect_with_listener = AsyncMock(side_effect=connect)
+    api.websocket_messages = lambda: PyGruenbeckCloud.websocket_messages(api)
+    api.close_websocket = lambda: PyGruenbeckCloud.close_websocket(api)
     try:
         assert await session.refresh() is received
         api.connect_with_listener.assert_awaited_once()
