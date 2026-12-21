@@ -33,7 +33,6 @@ from .api.const import PARAMETER_REGENERATION_STEP
 from .api.models import Device
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
-from .extra_measurements import extra_measurements
 from .helpers import daily_usage_value, recent_daily_usage
 from .models import GruenbeckCloudEntity
 from .runtime_debug import debug_snapshot, sensor_snapshot
@@ -202,32 +201,32 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=0,
-        value_fn=lambda device: extra_measurements(device).lime_retained,
+        value_fn=lambda device: device.additional_measurements.lime_retained,
     ),
     GruenbeckCloudEntityDescription(
         key="installed_on",
         translation_key="installed_on",
         device_class=SensorDeviceClass.DATE,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).installed_on,
+        value_fn=lambda device: device.additional_measurements.installed_on,
     ),
     GruenbeckCloudEntityDescription(
         key="regeneration_percentage_2",
         translation_key="regeneration_percentage_2",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).regeneration_percentage_2,
+        value_fn=lambda device: device.additional_measurements.regeneration_percentage_2,
     ),
     GruenbeckCloudEntityDescription(
         key="device_status_code",
         translation_key="device_status_code",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).device_status_code,
+        value_fn=lambda device: device.additional_measurements.device_status_code,
     ),
     GruenbeckCloudEntityDescription(
         key="calculated_regeneration_time",
         translation_key="calculated_regeneration_time",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).calculated_regeneration_time,
+        value_fn=lambda device: device.additional_measurements.calculated_regeneration_time,
     ),
     GruenbeckCloudEntityDescription(
         key="inspection_parameter",
@@ -235,19 +234,19 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.DAYS,
         device_class=SensorDeviceClass.DURATION,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).inspection_parameter,
+        value_fn=lambda device: device.additional_measurements.inspection_parameter,
     ),
     GruenbeckCloudEntityDescription(
         key="hygiene_interval_parameter",
         translation_key="hygiene_interval_parameter",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).hygiene_interval_parameter,
+        value_fn=lambda device: device.additional_measurements.hygiene_interval_parameter,
     ),
     GruenbeckCloudEntityDescription(
         key="regeneration_trigger_code",
         translation_key="regeneration_trigger_code",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).regeneration_trigger_code,
+        value_fn=lambda device: device.additional_measurements.regeneration_trigger_code,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_hwaterusage0",
@@ -255,7 +254,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfVolume.LITERS,
         device_class=SensorDeviceClass.WATER,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_hwaterusage0,
+        value_fn=lambda device: device.additional_measurements.refresh_hwaterusage0,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_hlime0",
@@ -263,7 +262,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_hlime0,
+        value_fn=lambda device: device.additional_measurements.refresh_hlime0,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_hsaltusage0",
@@ -271,19 +270,19 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfMass.GRAMS,
         device_class=SensorDeviceClass.WEIGHT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_hsaltusage0,
+        value_fn=lambda device: device.additional_measurements.refresh_hsaltusage0,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_maverage",
         translation_key="refresh_maverage",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_maverage,
+        value_fn=lambda device: device.additional_measurements.refresh_maverage,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_mstddev",
         translation_key="refresh_mstddev",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_mstddev,
+        value_fn=lambda device: device.additional_measurements.refresh_mstddev,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_minspect",
@@ -291,19 +290,19 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfTime.DAYS,
         device_class=SensorDeviceClass.DURATION,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_minspect,
+        value_fn=lambda device: device.additional_measurements.refresh_minspect,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_mcountregservice",
         translation_key="refresh_mcountregservice",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_mcountregservice,
+        value_fn=lambda device: device.additional_measurements.refresh_mcountregservice,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_mregpercent1",
         translation_key="refresh_mregpercent1",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).refresh_mregpercent1,
+        value_fn=lambda device: device.additional_measurements.refresh_mregpercent1,
     ),
     # Regeneration step
     GruenbeckCloudEntityDescription(
@@ -590,11 +589,17 @@ class GruenbeckCloudSensorEntity(GruenbeckCloudEntity, SensorEntity):
     def _handle_coordinator_update(self) -> None:
         """Do not report cached readings as newly received measurements."""
         available = self.available
+        device = self.coordinator.data
         if (
             available
             and self._last_reported_available
-            and self.entity_description.key
-            in extra_measurements(self.coordinator.data).refresh_unchanged_fields
+            and device is not None
+            and (
+                self.entity_description.key
+                in device.additional_measurements.refresh_unchanged_fields
+                or self.entity_description.key
+                in device.additional_measurements.detail_unchanged_fields
+            )
         ):
             return
         self._last_reported_available = available

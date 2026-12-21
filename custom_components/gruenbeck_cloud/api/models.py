@@ -1,9 +1,10 @@
 """Models for Gruenbeck Cloud library."""
 
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field, fields, replace
 import datetime
+from functools import lru_cache
 import logging
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from dataclasses_json import LetterCase, config as json_config, dataclass_json
 from marshmallow import fields as mm_fields
@@ -21,6 +22,45 @@ from .const import (
     PARAMETER_WATER_UNITS,
 )
 from .exceptions import ResponseError
+from .measurements import ExtraMeasurements, capture_refresh_fields, numeric_realtime
+
+
+_Model = TypeVar("_Model")
+
+
+@lru_cache(maxsize=None)
+def _update_fields(model: type) -> tuple[dict[str, str], tuple[str, ...]]:
+    """Resolve the existing decoder's aliases and required constructor fields."""
+    aliases = {}
+    required = []
+    default_case = (getattr(model, "dataclass_json_config", None) or {}).get("letter_case")
+    for item in fields(cast(Any, model)):
+        if not item.init:
+            continue
+        letter_case = item.metadata.get("dataclasses_json", {}).get(
+            "letter_case", default_case
+        )
+        aliases[item.name] = item.name
+        if letter_case is not None:
+            aliases[letter_case(item.name)] = item.name
+        if item.default is MISSING and item.default_factory is MISSING:
+            required.append(item.name)
+    return aliases, tuple(required)
+
+
+def _merge_model(model: type[_Model], current: _Model, data: dict) -> _Model:
+    """Decode only supplied fields using the existing dataclass JSON decoders."""
+    aliases, required = _update_fields(cast(Any, model))
+    changes = {aliases[key]: value for key, value in data.items() if key in aliases}
+    if not changes:
+        return current
+    seed = {name: getattr(current, name) for name in required}
+    decoded = model.from_dict(seed | changes)  # type: ignore[attr-defined]
+    # Untouched nested objects are shared read-only; updates replace them.
+    return cast(
+        _Model,
+        replace(cast(Any, current), **{name: getattr(decoded, name) for name in changes}),
+    )
 
 
 @dataclass
@@ -1262,52 +1302,108 @@ class Device:
     # Logger instance
     logger: logging.Logger = logging.getLogger(__name__)
 
+    # Integration-owned state, never accepted from the wire or encoded as API data.
+    additional_measurements: ExtraMeasurements = field(
+        default_factory=ExtraMeasurements,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
+    http_refresh_sample: dict[str, Any] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
+    websocket_sample: dict[str, Any] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
+
     def update_from_dict(self, data: dict) -> "Device":
-        """Update current object from json dict."""
-        return self.from_dict(self.to_dict() | data)  # type: ignore[attr-defined,no-any-return]  # noqa: E501  # pylint: disable=no-member
+        """Return a new device, merging only fields supplied in the detail delta."""
+        data = data.copy()
+        data.pop("logger", None)
+        if "realtime" in data:
+            if not isinstance(data["realtime"], dict):
+                raise ResponseError("Invalid nested realtime details")
+            data["realtime"] = _merge_model(
+                DeviceRealtimeInfo, self.realtime, data["realtime"]
+            )
+        if "parameters" in data:
+            if not isinstance(data["parameters"], dict):
+                raise ResponseError("Invalid nested parameter details")
+            data["parameters"] = _merge_model(
+                DeviceParameters, self.parameters, data["parameters"]
+            )
+        updated = _merge_model(Device, self, data)
+        if updated is self:
+            updated = replace(self)
+        updated.additional_measurements = self.additional_measurements.with_details(data)
+        return updated
+
+    def update_from_parameters(self, data: dict[str, Any], *, partial: bool) -> None:
+        """Decode parameters and extras before publishing either result."""
+        parameters = (
+            _merge_model(DeviceParameters, self.parameters, data)
+            if partial
+            else DeviceParameters.from_dict(data)  # type: ignore[attr-defined]
+        )
+        extras = self.additional_measurements.with_parameters(data, partial=partial)
+        self.parameters = parameters
+        self.additional_measurements = extras
 
     def update_from_http_response(self, data: dict[str, Any]) -> "Device":
-        """Update current object from HTTP response."""
-        self.realtime = DeviceRealtimeInfo.from_dict(  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
-            self.realtime.to_dict() | data  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+        """Merge a refresh delta and observe only values from the selected device."""
+        if data.get("id", self.id) not in (self.id, self.serial_number):
+            return self
+        realtime = _merge_model(
+            DeviceRealtimeInfo, self.realtime, numeric_realtime(data)
         )
-
+        extras = self.additional_measurements.with_realtime(data, partial=True)
+        self.realtime = realtime
+        self.additional_measurements = extras
+        if self.http_refresh_sample is not None:
+            capture_refresh_fields(self.http_refresh_sample, data)
         return self
 
     def update_from_ws_response(self, data: dict[str, Any]) -> "Device":
-        """Update object with data from WS API response."""
-        # If we got PING, do nothing
+        """Merge accepted push fields without partially applying invalid frames."""
         if data.get("type") == API_WS_RESPONSE_TYPE_PING:
             return self
-
-        # Parse Message Data
-        if data.get("type") == API_WS_RESPONSE_TYPE_DATA:
-            if not data.get("target") in API_WS_RESPONSE_TYPE_DATA_TARGETS:
-                self.logger.debug(
-                    "Got unknown target '%s' in response: %s", data.get("target"), data
-                )
-                return self
-
-            message_arguments = data.get("arguments")
-            if not message_arguments:
-                self.logger.error("No arguments found in realtime response")
-                return self
-
-            for message in message_arguments:
-                if message.get("id") != self.serial_number:
-                    raise ResponseError("Realtime response has a different device ID")
-
-                self.realtime = DeviceRealtimeInfo.from_dict(  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
-                    self.realtime.to_dict() | message  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
-                )
-        # Got an unknown response type
-        else:
-            self.logger.debug(
-                "Got response type '%s' which we don't can process: %s",
-                data.get("type"),
-                data,
+        if data.get("type") != API_WS_RESPONSE_TYPE_DATA:
+            self.logger.debug("Got unknown realtime response type")
+            return self
+        if data.get("target") not in API_WS_RESPONSE_TYPE_DATA_TARGETS:
+            self.logger.debug("Got unknown realtime target")
+            return self
+        arguments = data.get("arguments")
+        if not arguments:
+            self.logger.error("No arguments found in realtime response")
+            return self
+        if not isinstance(arguments, list) or not all(
+            isinstance(message, dict) for message in arguments
+        ):
+            raise ResponseError("Invalid realtime response arguments")
+        realtime = self.realtime
+        extras = self.additional_measurements
+        for message in arguments:
+            if message.get("id") != self.serial_number:
+                raise ResponseError("Realtime response has a different device ID")
+            realtime = _merge_model(
+                DeviceRealtimeInfo, realtime, numeric_realtime(message)
             )
-
+            extras = extras.with_realtime(message, partial=True)
+        self.realtime = realtime
+        self.additional_measurements = extras
+        if self.websocket_sample is not None:
+            for message in arguments:
+                capture_refresh_fields(self.websocket_sample, message)
         return self
 
     def is_softliq_se(self) -> bool:

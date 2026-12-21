@@ -16,7 +16,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     AuthenticationError,
     ResponseStatusError,
 )
-from custom_components.gruenbeck_cloud.api.models import DeviceRealtimeInfo
+from custom_components.gruenbeck_cloud.api.models import Device, DeviceRealtimeInfo
 
 
 def _frame(kind: str, serial: str = "serial") -> str:
@@ -301,9 +301,18 @@ async def test_cancelled_session_leaves_and_closes(
 @pytest.mark.asyncio
 async def test_http_fallback_keeps_status() -> None:
     """Use the existing HTTP measurement path when no WS sample was received."""
-    device = Mock(realtime=DeviceRealtimeInfo(soft_water_quantity=123))
+    device = Device(
+        121,
+        False,
+        "test-device",
+        "softliQ.SE",
+        "test-serial",
+        "test",
+        False,
+        realtime=DeviceRealtimeInfo(soft_water_quantity=123),
+    )
 
-    async def incomplete_refresh(dev: Mock) -> None:
+    async def incomplete_refresh(dev: Device) -> None:
         dev.realtime = DeviceRealtimeInfo(remaining_capacity_volume=45)
 
     coordinator = Mock(

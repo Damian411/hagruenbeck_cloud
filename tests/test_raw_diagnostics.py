@@ -12,35 +12,30 @@ from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
     DEVICE_SERIES,
 )
+from custom_components.gruenbeck_cloud.api.measurements import ExtraMeasurements
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.binary_sensor import BINARY_SENSORS
 from custom_components.gruenbeck_cloud.coordinator import _GruenbeckCloudApi
-from custom_components.gruenbeck_cloud.extra_measurements import (
-    ExtendedDevice,
-    ExtraMeasurements,
-)
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import EntityCategory, UnitOfTime
 
 
 @pytest.fixture(params=sorted(DEVICE_SERIES.values()))
-def device(request: pytest.FixtureRequest) -> ExtendedDevice:
+def device(request: pytest.FixtureRequest) -> Device:
     """Use the same diagnostic mapping for every device series."""
-    return ExtendedDevice.wrap(
-        Device(
-            type=121,
-            has_error=False,
-            id="test-device",
-            series=request.param,
-            serial_number="test-serial",
-            name="test",
-            register=False,
-        )
+    return Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=request.param,
+        serial_number="test-serial",
+        name="test",
+        register=False,
     )
 
 
-def test_diagnostic_entities(device: ExtendedDevice) -> None:
+def test_diagnostic_entities(device: Device) -> None:
     """Display interpreted units while retaining unverified diagnostic fields."""
     device.update_from_http_response(
         {"mregpercent2": 0, "msaltrange": False, "iregtrig": "9"}
@@ -81,7 +76,7 @@ def test_diagnostic_entities(device: ExtendedDevice) -> None:
 
 @pytest.mark.parametrize("value", [0, 180])
 def test_inspection_interval_independent_of_countdown(
-    device: ExtendedDevice, value: int
+    device: Device, value: int
 ) -> None:
     """Preserve the parameter as days regardless of the realtime countdown."""
     device.additional_measurements = device.additional_measurements.with_parameters(
@@ -110,7 +105,7 @@ def test_inspection_interval_translation(resource: str, expected: str) -> None:
     assert data["entity"]["sensor"]["inspection_parameter"]["name"] == expected
 
 
-def test_complete_realtime_and_delta(device: ExtendedDevice) -> None:
+def test_complete_realtime_and_delta(device: Device) -> None:
     """Preserve other fields on pushes and clear missing full-sample values."""
     device.additional_measurements = device.additional_measurements.with_parameters(
         {"pinspect": 180, "phdist": 24}
@@ -153,7 +148,7 @@ def test_invalid_raw_values(value: object) -> None:
     assert sample.hygiene_interval_parameter is None
 
 
-def test_missing_details_and_parameters(device: ExtendedDevice) -> None:
+def test_missing_details_and_parameters(device: Device) -> None:
     """Complete detail/parameter samples clear missing fields, not other sources."""
     updated = device.update_from_dict({"estatus": 26, "calcRegMo1": "18:00"})
     updated.additional_measurements = updated.additional_measurements.with_parameters(
@@ -170,17 +165,16 @@ def test_missing_details_and_parameters(device: ExtendedDevice) -> None:
 
 @pytest.mark.asyncio
 async def test_parameter_request_capture(
-    device: ExtendedDevice, monkeypatch: pytest.MonkeyPatch
+    device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Capture the existing parameter response with no extra network request."""
     payload = {"pinspect": 180, "phdist": 24}
     request = AsyncMock(return_value=payload)
     monkeypatch.setattr(PyGruenbeckCloud, "_get_device_infos_request", request)
-    api = object.__new__(_GruenbeckCloudApi)
-    result = await api._get_device_infos_request(
-        device, API_GET_MG_INFOS_ENDPOINT_PARAMETERS
-    )
+    api = _GruenbeckCloudApi("test-user", "test-password")
+    await api.set_device(device, init=False)
+    result = await api.get_device_infos_parameters()
     request.assert_awaited_once_with(device, API_GET_MG_INFOS_ENDPOINT_PARAMETERS)
-    assert result is payload
+    assert result is device
     assert device.additional_measurements.inspection_parameter == 180
     assert device.additional_measurements.hygiene_interval_parameter == 24

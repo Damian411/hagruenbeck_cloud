@@ -78,7 +78,7 @@ from .exceptions import (
     ResponseStatusError,
     TransportError,
 )
-from .models import DailyUsageEntry, Device, DeviceParameters, GruenbeckAuthToken
+from .models import DailyUsageEntry, Device, GruenbeckAuthToken
 from .parameter_writes import prepare_parameter_write
 
 
@@ -436,7 +436,7 @@ class PyGruenbeckCloud:
         if not isinstance(data, dict):
             raise ResponseError("Incorrect response for get_device_infos_parameters")
 
-        self.device.parameters = DeviceParameters.from_dict(data)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+        self.device.update_from_parameters(data, partial=False)
         self._reported_parameter_keys = frozenset(data)
 
         return self.device
@@ -522,8 +522,10 @@ class PyGruenbeckCloud:
             raise ParameterWriteError(error)
 
         # Update current device parameters
-        self.device.parameters = DeviceParameters.from_dict(response)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
-        self._reported_parameter_keys = frozenset(response)
+        self.device.update_from_parameters(response, partial=True)
+        self._reported_parameter_keys = (
+            (self._reported_parameter_keys or frozenset()) | frozenset(response)
+        )
 
         return self.device
 

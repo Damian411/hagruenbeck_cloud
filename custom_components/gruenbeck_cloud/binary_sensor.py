@@ -21,7 +21,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .api.models import Device, DeviceError
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
-from .extra_measurements import extra_measurements
 from .helpers import has_salt_supply_low, has_unresolved_warning, unresolved_errors
 from .models import GruenbeckCloudEntity
 
@@ -75,7 +74,7 @@ BINARY_SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="salt_range_flag",
         translation_key="salt_range_flag",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: extra_measurements(device).salt_range_flag,
+        value_fn=lambda device: device.additional_measurements.salt_range_flag,
     ),
 )
 

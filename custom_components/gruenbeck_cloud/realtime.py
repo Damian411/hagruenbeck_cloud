@@ -31,7 +31,6 @@ from .api.exceptions import (
 )
 from .api_debug import observe_websocket
 from .auth_diagnostics import DiagnosticGruenbeckCloud
-from .extra_measurements import ExtendedDevice
 from .runtime_debug import debug_snapshot
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,12 +58,12 @@ class HttpRealtimeSession:
             if self._closed:
                 raise ClientStateError("HTTP realtime session is closed")
             device = self.api.device
-            if isinstance(device, ExtendedDevice):
+            if device is not None:
                 device.http_refresh_sample = {}
             try:
                 return await self._refresh(read_update)
             finally:
-                if isinstance(device, ExtendedDevice):
+                if device is not None:
                     device.http_refresh_sample = None
 
     async def _request_refresh(self, number: int) -> bool:

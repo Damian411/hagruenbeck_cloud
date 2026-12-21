@@ -7,7 +7,6 @@ import pytest
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
-from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
@@ -22,16 +21,14 @@ from homeassistant.const import (
 @pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
 def test_corrected_units_all_series(series: str) -> None:
     """Use exactly the same raw measurements and units on each series."""
-    device = ExtendedDevice.wrap(
-        Device(
-            type=121,
-            has_error=False,
-            id="test-device",
-            series=series,
-            serial_number="test-serial",
-            name="test",
-            register=False,
-        )
+    device = Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=series,
+        serial_number="test-serial",
+        name="test",
+        register=False,
     )
     device.update_from_http_response(
         {
@@ -139,16 +136,14 @@ def test_corrected_state_classes() -> None:
 @pytest.mark.parametrize("series", sorted(DEVICE_SERIES.values()))
 async def test_http_only_extras_and_failure(series: str) -> None:
     """Use the existing update request and clear extras after a failed poll."""
-    device = ExtendedDevice.wrap(
-        Device(
-            type=121,
-            has_error=False,
-            id="test-device",
-            series=series,
-            serial_number="test-serial",
-            name="test",
-            register=False,
-        )
+    device = Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=series,
+        serial_number="test-serial",
+        name="test",
+        register=False,
     )
     api = Mock()
     api._get_device_infos_request = AsyncMock(

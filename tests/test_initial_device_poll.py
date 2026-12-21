@@ -1,5 +1,5 @@
 """Regression tests for device selection and the first coordinator poll."""
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from unittest.mock import AsyncMock, Mock
 
@@ -9,8 +9,8 @@ from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.exceptions import AuthenticationError
+from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import DOMAIN
-from custom_components.gruenbeck_cloud.extra_measurements import ExtendedDevice
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
@@ -88,15 +88,21 @@ async def test_initial_and_scheduled_poll(
     request = coordinator.api._http_request
     request.side_effect = [
         [record],
-        {"id": "test-device", "name": "Initial details"},
+        {
+            "id": "test-device",
+            "name": "Initial details",
+            "installedOn": "2025-08-29",
+            "estatus": 26,
+            "calcRegMo1": "18:00",
+        },
         {"prawhard": 20},
-        [],
-        [],
+        [{"date": "2025-12-31", "value": 123}],
+        [{"date": "2025-12-31", "value": 45}],
         {"id": "test-device", "name": "Updated details"},
     ]
     poll = partial(cloud.GruenbeckCloudCoordinator._async_update_data, coordinator)
     first = await poll()
-    assert isinstance(first, ExtendedDevice)
+    assert isinstance(first, Device)
     assert first is coordinator.api.device
     assert first.name == "Initial details"
     assert first.parameters.raw_water_hardness == 20
@@ -112,6 +118,19 @@ async def test_initial_and_scheduled_poll(
     assert second is coordinator.api.device
     assert second.name == "Updated details"
     assert second.parameters.raw_water_hardness == 20
+    assert second.additional_measurements.installed_on == date(2025, 8, 29)
+    assert second.additional_measurements.device_status_code == 26
+    assert second.additional_measurements.calculated_regeneration_time == "18:00"
+    assert second.water == first.water
+    assert second.salt == first.salt
+    assert second.water is not None
+    assert second.salt is not None
+    assert [(entry.date, entry.value) for entry in second.water] == [
+        (date(2025, 12, 31), 123)
+    ]
+    assert [(entry.date, entry.value) for entry in second.salt] == [
+        (date(2025, 12, 31), 45)
+    ]
     assert request.await_count == 6
     assert request_paths(request)[-1] == "/api/devices/test-device/"
     assert coordinator.update_interval == timedelta(minutes=15)

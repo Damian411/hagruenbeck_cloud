@@ -178,9 +178,8 @@ def test_missing_or_invalid_measurements() -> None:
 
 
 @pytest.mark.asyncio
-async def test_single_update_request() -> None:
+async def test_single_update_request(device: Device) -> None:
     """Use exactly one HTTP update request for measurements."""
-    device = Mock()
     api = Mock()
     api._get_device_infos_request = AsyncMock(return_value={"mresidcap1": 38})
     result = await cloud._GruenbeckCloudApi.get_http_realtime(api, device)
@@ -267,9 +266,10 @@ async def test_poll_paths(
     "failure",
     [TimeoutError, RequestTimeoutError],
 )
-async def test_http_failure_clears_previous_sample(failure: type[Exception]) -> None:
+async def test_http_failure_clears_previous_sample(
+    failure: type[Exception], device: Device
+) -> None:
     """Keep other HTTP data usable when the update request fails."""
-    device = Mock()
     device.realtime = cloud._realtime_from_update({"mresidcap1": 77})
     coordinator = Mock()
     coordinator.api.get_http_realtime = AsyncMock(side_effect=failure)
