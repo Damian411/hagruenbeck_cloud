@@ -275,6 +275,7 @@ def _apply_http_failure(device: Device, logger: logging.Logger) -> None:
         )
     logger.debug("HTTP measurements unavailable")
 
+
 @contextmanager
 def _service_api_errors() -> Iterator[None]:
     """Translate API failures at the Home Assistant service/entity boundary."""
@@ -688,9 +689,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             return None
         return data if isinstance(data, dict) else {}
 
-    def _apply_http_update(
-        self, device: Device, data: dict[str, Any] | None
-    ) -> None:
+    def _apply_http_update(self, device: Device, data: dict[str, Any] | None) -> None:
         """Decode once after retries, maintaining explicit update precedence."""
         if data is not None:
             try:

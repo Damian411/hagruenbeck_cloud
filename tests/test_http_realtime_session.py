@@ -297,9 +297,7 @@ async def test_refresh_response_presence(
 
 
 @pytest.mark.asyncio
-async def test_populated_second_refresh_skips_third(
-    api: Mock, wait: AsyncMock
-) -> None:
+async def test_populated_second_refresh_skips_third(api: Mock, wait: AsyncMock) -> None:
     """Stop when the second response returns data, after the single update."""
     api.refresh_sd.side_effect = [False, True]
     session = realtime.HttpRealtimeSession(api)
