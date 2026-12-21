@@ -5,12 +5,11 @@ import asyncio
 from asyncio import sleep
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-import json
 import logging
 from time import monotonic
 from typing import Any
 
-from aiohttp import ClientError, WSMsgType
+from aiohttp import ClientError
 from marshmallow import ValidationError
 
 from homeassistant.config_entries import ConfigEntry
@@ -29,8 +28,8 @@ from .api.exceptions import (
     ConnectionFailure,
     RequestTimeoutError,
 )
+from .api.pygruenbeck_cloud import decode_signalr_record
 from .api_debug import observe_websocket
-from .auth_diagnostics import DiagnosticGruenbeckCloud
 from .runtime_debug import debug_snapshot
 
 _LOGGER = logging.getLogger(__name__)
@@ -153,33 +152,11 @@ class HttpRealtimeSession:
             self._closed = True
 
 
-class RealtimeCloud(DiagnosticGruenbeckCloud):
-    """Hook the first enter inside the vendored client's connect sequence."""
-
-    _before_enter: Callable[[], Awaitable[None]] | None = None
-
-    async def connect_with_listener(
-        self, prepare: Callable[[], Awaitable[None]]
-    ) -> None:
-        """Scope the handshake gate to this connection attempt."""
-        self._before_enter = prepare
-        try:
-            await self.connect()
-        finally:
-            self._before_enter = None
-
-    async def enter_sd(self) -> None:
-        """Wait for the reader only when opening a new WebSocket."""
-        if self._before_enter is not None:
-            await self._before_enter()
-        await super().enter_sd()
-
-
 class RealtimeSession:
     """Collect a bounded sample while reusing an idle cloud connection."""
 
     def __init__(
-        self, api: RealtimeCloud, hass: HomeAssistant, entry: ConfigEntry
+        self, api: PyGruenbeckCloud, hass: HomeAssistant, entry: ConfigEntry
     ) -> None:
         """Keep session ownership separate from the coordinator's HTTP polling."""
         self.api = api
@@ -200,11 +177,8 @@ class RealtimeSession:
         """Process one record and indicate whether to send a SignalR ping."""
         if not self._active:
             return False
-        try:
-            data = json.loads(raw)
-        except (ValueError, RecursionError):
-            return False
-        if not isinstance(data, dict):
+        data = decode_signalr_record(raw)
+        if data is None:
             return False
         if data.get("type") == API_WS_RESPONSE_TYPE_PING:
             return not self._ping_attempted
@@ -266,52 +240,37 @@ class RealtimeSession:
 
     async def _listen(self, ready: asyncio.Future[bool] | None = None) -> None:
         """Drain SignalR messages without publishing outside a polling cycle."""
-        # The pinned library has no public interface for split SignalR frames.
-        socket = self.api._ws_client  # pylint: disable=protected-access
         try:
             with observe_websocket():
-                while socket is not None and not socket.closed:
-                    message = await socket.receive()
-                    if message.type == WSMsgType.TEXT:
-                        records = message.data
-                        if ready is not None and not ready.done():
-                            # Never pass handshake errors to payload diagnostics.
-                            first, delimiter, records = records.partition("\x1e")
-                            if not delimiter or json.loads(first) != {}:
-                                break
-                            ready.set_result(True)
-                            # Resume the waiting enter before routing bundled records.
-                            await self._enter_started.wait()
-                            self.api.logger.debug(
-                                "WebSocket Message received: %s", "{}"
+                async for records in self.api.websocket_messages():
+                    if ready is not None and not ready.done():
+                        # Never pass handshake errors to payload diagnostics.
+                        first, delimiter, records = records.partition("\x1e")
+                        if not delimiter or decode_signalr_record(first) != {}:
+                            break
+                        ready.set_result(True)
+                        # Resume the waiting enter before routing bundled records.
+                        await self._enter_started.wait()
+                        self.api.logger.debug("WebSocket Message received: %s", "{}")
+                        if not records:
+                            continue
+                    # Route diagnostics through the existing sanitized filter.
+                    self.api.logger.debug("WebSocket Message received: %s", records)
+                    # Process all records before awaiting a write.
+                    reply = False
+                    for raw in records.split("\x1e"):
+                        if raw.strip() and self._handle_frame(raw):
+                            reply = True
+                    if reply and self.api.connected:
+                        self._ping_attempted = True
+                        try:
+                            await self.api.send_websocket_ping()
+                        except Exception as err:  # pylint: disable=broad-exception-caught
+                            _LOGGER.debug(
+                                "SignalR ping send failed: %s", type(err).__name__
                             )
-                            if not records:
-                                continue
-                        # Route diagnostics through the existing sanitized filter.
-                        self.api.logger.debug("WebSocket Message received: %s", records)
-                        # Process all records before awaiting a write.
-                        reply = False
-                        for raw in records.split("\x1e"):
-                            if raw.strip() and self._handle_frame(raw):
-                                reply = True
-                        if reply and not socket.closed:
-                            self._ping_attempted = True
-                            try:
-                                await socket.send_str('{"type":6}\x1e')
-                            except Exception as err:  # pylint: disable=broad-exception-caught
-                                _LOGGER.debug(
-                                    "SignalR ping send failed: %s", type(err).__name__
-                                )
-                            else:
-                                _LOGGER.debug("SignalR ping sent")
-                    elif message.type in (
-                        WSMsgType.CLOSE,
-                        WSMsgType.CLOSED,
-                        WSMsgType.CLOSING,
-                        WSMsgType.ERROR,
-                        WSMsgType.BINARY,
-                    ):
-                        break
+                        else:
+                            _LOGGER.debug("SignalR ping sent")
         except Exception as err:  # pylint: disable=broad-exception-caught
             _LOGGER.debug("Realtime listener stopped: %s", type(err).__name__)
         finally:
@@ -326,22 +285,12 @@ class RealtimeSession:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
-        # disconnect() in 1.3.3 calls leave again and can skip closing a dead socket.
-        # Clear only the private WebSocket objects; retain the ordinary HTTP client.
-        # pylint: disable=protected-access
-        session = self.api._ws_session
-        self.api._ws_client = None
-        self.api._ws_session = None
-        # pylint: enable=protected-access
         self._connected_at = None
-        if session is not None and not session.closed:
-            try:
-                async with asyncio.timeout(_SESSION_TIMEOUT):
-                    await session.close()
-            except Exception as err:  # pylint: disable=broad-exception-caught
-                _LOGGER.warning(
-                    "Realtime socket cleanup failed: %s", type(err).__name__
-                )
+        try:
+            async with asyncio.timeout(_SESSION_TIMEOUT):
+                await self.api.close_websocket()
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            _LOGGER.warning("Realtime socket cleanup failed: %s", type(err).__name__)
 
     def _needs_connection(self) -> bool:
         """Renew stale or disconnected sockets before a new session."""

@@ -77,7 +77,9 @@ async def test_connect_negotiate_handshake_and_disconnect(
     )
     monkeypatch.setattr(client, "_http_request", request)
     socket = Mock(closed=False, send_str=AsyncMock())
-    session = Mock(ws_connect=AsyncMock(return_value=socket), close=AsyncMock())
+    session = Mock(
+        closed=False, ws_connect=AsyncMock(return_value=socket), close=AsyncMock()
+    )
     factory = Mock(return_value=session)
     monkeypatch.setattr(pygruenbeck_cloud, "ClientSession", factory)
     await client.connect()
@@ -179,8 +181,11 @@ async def test_connection_failure_mapping(
     assert exc.value.__suppress_context__
     assert "test-error" not in str(exc.value)
     assert not client.connected
-    # The caller owns cleanup in this injected failure case.
-    await session.close()
+    # Even a failed connection attempt must release the owned session.
+    session.closed = False
+    await client.close()
+    session.close.assert_awaited_once()
+    assert client._ws_session is None
 
 
 @pytest.mark.asyncio
@@ -302,7 +307,7 @@ async def test_cancelled_receive_and_explicit_close(
 ) -> None:
     """Propagate cancellation and close a connected session on explicit cleanup."""
     socket = Mock(closed=False, receive=AsyncMock(side_effect=asyncio.CancelledError()))
-    session = Mock(close=AsyncMock())
+    session = Mock(closed=False, close=AsyncMock())
     client._ws_client = socket
     client._ws_session = session
     leave = AsyncMock()
@@ -314,3 +319,118 @@ async def test_cancelled_receive_and_explicit_close(
     await client.close()
     leave.assert_awaited_once()
     session.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_connect_prepares_reader_before_enter(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handshake gate is local to the attempt, not a mutable enter hook."""
+    events: list[str] = []
+    socket = Mock(
+        closed=False,
+        send_str=AsyncMock(side_effect=lambda _: events.append("handshake")),
+    )
+    owned = Mock(
+        closed=False, ws_connect=AsyncMock(return_value=socket), close=AsyncMock()
+    )
+    monkeypatch.setattr(pygruenbeck_cloud, "ClientSession", Mock(return_value=owned))
+    monkeypatch.setattr(
+        client, "_get_ws_tokens", AsyncMock(return_value=["token", "id"])
+    )
+    monkeypatch.setattr(
+        client, "enter_sd", AsyncMock(side_effect=lambda: events.append("enter"))
+    )
+    monkeypatch.setattr(
+        client, "refresh_sd", AsyncMock(side_effect=lambda: events.append("refresh"))
+    )
+    prepare = AsyncMock(side_effect=lambda: events.append("prepare"))
+    await client.connect_with_listener(prepare)
+    assert events == ["handshake", "prepare", "enter", "refresh"]
+    await client.close_websocket()
+    await client.enter_sd()
+    prepare.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connected", [True, False])
+async def test_disconnect_always_releases_transport(
+    client: PyGruenbeckCloud, connected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Close dead sockets and partial attempts even if a leave command fails."""
+    owned = Mock(closed=False, close=AsyncMock())
+    client._ws_session = owned
+    client._ws_client = Mock(closed=False) if connected else None
+    leave = AsyncMock(side_effect=ConnectionFailure("test"))
+    monkeypatch.setattr(client, "leave_sd", leave)
+    if connected:
+        with pytest.raises(ConnectionFailure):
+            await client.disconnect()
+        leave.assert_awaited_once()
+    else:
+        await client.disconnect()
+        leave.assert_not_awaited()
+    await client.disconnect()
+    owned.close.assert_awaited_once()
+    assert client._ws_session is None
+    assert client._ws_client is None
+
+
+@pytest.mark.asyncio
+async def test_listener_handles_multiple_records(client: PyGruenbeckCloud) -> None:
+    """Use the same record decoder for bundled, malformed and valid frames."""
+    device = _device()
+    await client.set_device(device, init=False)
+    socket = Mock(closed=False)
+
+    async def receive() -> Mock:
+        socket.closed = True
+        payload = json.dumps(_data())
+        return Mock(type=WSMsgType.TEXT, data=f"bad\x1e[]\x1e{{}}\x1e{payload}\x1e")
+
+    socket.receive = AsyncMock(side_effect=receive)
+    client._ws_client = socket
+    callback = Mock()
+    await client.listen(callback)
+    callback.assert_called_once_with(device)
+    assert device.realtime.remaining_capacity_volume == 1234
+
+
+@pytest.mark.asyncio
+async def test_manual_enter_during_pending_handshake(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A manual diagnostic command must not inherit the automatic reader gate."""
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+    socket = Mock(closed=False, send_str=AsyncMock())
+    owned = Mock(
+        closed=False, ws_connect=AsyncMock(return_value=socket), close=AsyncMock()
+    )
+    monkeypatch.setattr(pygruenbeck_cloud, "ClientSession", Mock(return_value=owned))
+    monkeypatch.setattr(
+        client, "_get_ws_tokens", AsyncMock(return_value=["token", "id"])
+    )
+    await client.set_device(_device(), init=False)
+    request = AsyncMock(return_value={})
+    monkeypatch.setattr(client, "_http_request", request)
+
+    async def prepare() -> None:
+        waiting.set()
+        await release.wait()
+
+    task = asyncio.create_task(client.connect_with_listener(prepare))
+    try:
+        async with asyncio.timeout(1):
+            await waiting.wait()
+            await client.enter_sd()
+            assert request.await_count == 1
+            release.set()
+            await task
+        assert request.await_count == 3
+        assert [
+            c.kwargs["url"].path.rsplit("/", 1)[-1] for c in request.await_args_list
+        ] == ["enter", "enter", "refresh"]
+    finally:
+        task.cancel()
+        await client.close_websocket()

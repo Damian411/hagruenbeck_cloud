@@ -48,6 +48,7 @@ from .api.exceptions import (
 )
 from .api.models import Device, DeviceError, DeviceRealtimeInfo
 from .api_debug import API_LOGGER
+from .auth_diagnostics import DiagnosticGruenbeckCloud
 from .const import (
     CONF_ALARM_NOTIFICATIONS,
     CONF_DEVICE_ID,
@@ -63,7 +64,6 @@ from .helpers import alert_key, unresolved_errors
 from .realtime import (
     HTTP_REALTIME_REQUEST_TIMEOUT,
     HttpRealtimeSession,
-    RealtimeCloud,
     RealtimeSession,
 )
 from .runtime_debug import (
@@ -182,7 +182,7 @@ def _apply_websocket_sample(device: Device) -> None:
     )
 
 
-class _GruenbeckCloudApi(RealtimeCloud):
+class _GruenbeckCloudApi(DiagnosticGruenbeckCloud):
     """Normalize cloud responses for pygruenbeck_cloud 1.3.3."""
 
     async def realtime_off(self) -> None:

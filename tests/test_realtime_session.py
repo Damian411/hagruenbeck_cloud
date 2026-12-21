@@ -8,6 +8,7 @@ from aiohttp import WSMsgType
 import pytest
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
+from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
@@ -48,6 +49,9 @@ def session() -> realtime.RealtimeSession:
         await prepare()
 
     api.connect_with_listener = AsyncMock(side_effect=open_socket)
+    api.websocket_messages = lambda: PyGruenbeckCloud.websocket_messages(api)
+    api.send_websocket_ping = lambda: PyGruenbeckCloud.send_websocket_ping(api)
+    api.close_websocket = lambda: PyGruenbeckCloud.close_websocket(api)
     type(api).connected = PropertyMock(side_effect=lambda: api._ws_client is not None)
     entry = Mock()
     entry.async_create_background_task.side_effect = (
@@ -258,11 +262,15 @@ async def test_reconnect_after_55_minutes(
     try:
         assert await session.refresh() is True
         old = cast(Mock, session.api)._ws_session
+        old_reader = session._task
         clock.return_value += 3300
         assert session._needs_connection() is True
         assert await session.refresh() is True
         old.close.assert_awaited_once()
         assert cast(Mock, session.api).connect.await_count == 2
+        assert cast(Mock, session.api).leave_sd.await_count == 2
+        assert old_reader is not None and old_reader.done()
+        assert session._task is not old_reader
     finally:
         await session.close()
 
@@ -443,22 +451,23 @@ async def test_handshake_before_enter(session: realtime.RealtimeSession) -> None
         listening.set()
         return await queue.get()
 
-    async def connect() -> None:
+    async def connect(prepare: Mock) -> None:
         api._ws_client = Mock(closed=False, receive=receive, send_str=AsyncMock())
+        await prepare()
         await api.enter_sd()
         await api.refresh_sd()
 
     async def enter(_client: object) -> None:
         calls.append("enter")
 
-    client = realtime.RealtimeCloud("user", "password")
+    client = PyGruenbeckCloud("user", "password")
     api.connect_with_listener = client.connect_with_listener
-    api.enter_sd = client.enter_sd
     api.refresh_sd.side_effect = lambda: calls.append("refresh")
     with (
         patch.object(client, "connect", new=connect),
-        patch.object(realtime.DiagnosticGruenbeckCloud, "enter_sd", new=enter),
+        patch.object(PyGruenbeckCloud, "enter_sd", new=enter),
     ):
+        api.enter_sd = client.enter_sd
         task = asyncio.create_task(session.refresh())
         try:
             async with asyncio.timeout(1):
@@ -470,7 +479,6 @@ async def test_handshake_before_enter(session: realtime.RealtimeSession) -> None
                 queue.put_nowait(Mock(type=WSMsgType.TEXT, data=_frame("CurrSlow")))
                 assert await task
             assert calls == ["enter", "refresh"]
-            assert client._before_enter is None
             assert session._task is reader
             api._ws_client.send_str.assert_awaited_once_with('{"type":6}\x1e')
             api.leave_sd.assert_awaited_once()
