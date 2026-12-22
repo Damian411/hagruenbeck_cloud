@@ -8,7 +8,10 @@ import pytest
 from custom_components import gruenbeck_cloud as integration
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
-from custom_components.gruenbeck_cloud.api.exceptions import AuthenticationError
+from custom_components.gruenbeck_cloud.api.exceptions import (
+    AuthenticationError,
+    RequestTimeoutError,
+)
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import DOMAIN
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -31,7 +34,7 @@ def coordinator(
         _device_id="test-device",
         _poll_interval=timedelta(minutes=15),
         _next_parameter_refresh=0.0,
-        _next_history_refresh=0.0,
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,
         unsub=None,
     )
@@ -240,3 +243,98 @@ async def test_selection_without_device(
     coordinator.api._http_request.assert_not_awaited()
     coordinator._http_realtime_session.refresh.assert_not_awaited()
     coordinator._refresh_websocket_realtime.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed", [("water",), ("salt",), ("water", "salt")])
+@pytest.mark.parametrize("poll_minutes", [6, 15])
+async def test_history_retries_are_independent(
+    coordinator: Mock,
+    failed: tuple[str, ...],
+    poll_minutes: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retry only failed histories, retain values and preserve the local rollover."""
+    coordinator._poll_interval = timedelta(minutes=poll_minutes)
+    interval = coordinator._poll_interval.total_seconds()
+    clock = Mock(return_value=100.0)
+    local_now = Mock(return_value=datetime(2026, 1, 1, 12, tzinfo=UTC))
+    monkeypatch.setattr(cloud, "monotonic", clock)
+    monkeypatch.setattr(cloud.dt_util, "now", local_now)
+    request = coordinator.api._http_request
+    poll = partial(cloud.GruenbeckCloudCoordinator._async_poll_data, coordinator)
+    kinds = ("water", "salt")
+    details_path = "/api/devices/test-device/"
+    history_paths = {kind: f"{details_path}measurements/{kind}" for kind in kinds}
+
+    def history(value: int) -> list[dict[str, object]]:
+        return [{"date": "2026-01-01", "value": value}]
+
+    async def run_poll(at: float, responses: list, expected_paths: list[str]) -> Device:
+        clock.return_value = at
+        request.reset_mock()
+        request.side_effect = responses
+        device = await poll()
+        assert request_paths(request) == expected_paths
+        return device
+
+    details = {"id": "test-device"}
+    await run_poll(
+        100.0,
+        [[discovery()], details, {}, history(10), history(20)],
+        [
+            "/api/devices",
+            details_path,
+            details_path + "parameters",
+            *history_paths.values(),
+        ],
+    )
+    before = {kind: getattr(coordinator.api.device, kind) for kind in kinds}
+
+    device = await run_poll(
+        3700.0,
+        [details, {}]
+        + [RequestTimeoutError() if kind in failed else history(30) for kind in kinds],
+        [details_path, details_path + "parameters", *history_paths.values()],
+    )
+    for kind in kinds:
+        if kind in failed:
+            assert getattr(device, kind) == before[kind]
+        else:
+            assert getattr(device, kind)[0].value == 30
+
+    # Even an early poll must not retry before the configured interval.
+    await run_poll(3700.0 + interval - 1, [details], [details_path])
+    device = await run_poll(
+        3700.0 + interval,
+        [details, *[history(40) for _ in failed]],
+        [details_path, *[history_paths[kind] for kind in failed]],
+    )
+    for kind in kinds:
+        assert getattr(device, kind)[0].value == (40 if kind in failed else 30)
+
+    # The successful history keeps its original hourly deadline; the recovered
+    # history is due one hour after its successful retry.
+    successful = [kind for kind in kinds if kind not in failed]
+    await run_poll(
+        7300.0,
+        [details, {}, *[history(50) for _ in successful]],
+        [
+            details_path,
+            details_path + "parameters",
+            *[history_paths[kind] for kind in successful],
+        ],
+    )
+    await run_poll(
+        7300.0 + interval,
+        [details, *[history(60) for _ in failed]],
+        [details_path, *[history_paths[kind] for kind in failed]],
+    )
+
+    # A new local date still forces both histories even if neither is due.
+    local_now.return_value = datetime(2026, 1, 2, 0, tzinfo=UTC)
+    await run_poll(
+        7300.0 + 2 * interval,
+        [details, history(70), history(80)],
+        [details_path, *history_paths.values()],
+    )

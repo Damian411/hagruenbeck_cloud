@@ -211,7 +211,7 @@ async def test_poll_paths(
     coordinator.http_only = http_only
     coordinator._poll_interval = timedelta(minutes=15 if http_only else 30)
     coordinator._next_parameter_refresh = 0
-    coordinator._next_history_refresh = 0
+    coordinator._next_history_refresh = {"water": 0.0, "salt": 0.0}
     coordinator._history_date = None
     coordinator._refresh_measurement_history = AsyncMock()
     coordinator._refresh_websocket_realtime = AsyncMock(return_value=True)
@@ -303,7 +303,7 @@ async def test_history_schedule_and_no_websocket(
     coordinator.unsub = None
     coordinator._poll_interval = timedelta(minutes=15)
     coordinator._next_parameter_refresh = 0
-    coordinator._next_history_refresh = 0
+    coordinator._next_history_refresh = {"water": 0.0, "salt": 0.0}
     coordinator._history_date = None
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._read_http_update = lambda dev: (

@@ -318,7 +318,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._device_update_lock = asyncio.Lock()
         self.parameter_update_previous_data: Device | None = None
         self._next_parameter_refresh = 0.0
-        self._next_history_refresh = 0.0
+        self._next_history_refresh = {"water": 0.0, "salt": 0.0}
         self._history_date: date | None = None
         self._debug_system_logged = False
         self._last_successful_poll: float | None = None
@@ -398,8 +398,12 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     0.0, self._next_parameter_refresh - monotonic()
                 ),
                 "history_due_in_seconds": max(
-                    0.0, self._next_history_refresh - monotonic()
+                    0.0, min(self._next_history_refresh.values()) - monotonic()
                 ),
+                "history_due_in_seconds_by_kind": {
+                    kind: max(0.0, deadline - monotonic())
+                    for kind, deadline in self._next_history_refresh.items()
+                },
             },
         )
         self._debug_processed_data(device, "poll")
@@ -653,13 +657,24 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 self.parameter_update_previous_data = None
 
     async def _refresh_measurement_history(self, now: float, today: date) -> None:
-        """Refresh daily history on its own schedule."""
+        """Refresh each daily history independently when due."""
+        due = {
+            kind
+            for kind, deadline in self._next_history_refresh.items()
+            if now >= deadline or today != self._history_date
+        }
         self._history_date = today
-        self._next_history_refresh = now + _HISTORY_REFRESH_SECONDS
-        for method, fetch_measurements in (
-            ("get_device_water_measurements", self.api.get_device_water_measurements),
-            ("get_device_salt_measurements", self.api.get_device_salt_measurements),
+        # Reserve due slots before making requests, preserving the existing
+        # schedule if a hard failure aborts the poll.
+        for kind in due:
+            self._next_history_refresh[kind] = now + _HISTORY_REFRESH_SECONDS
+        for kind, fetch_measurements in (
+            ("water", self.api.get_device_water_measurements),
+            ("salt", self.api.get_device_salt_measurements),
         ):
+            if kind not in due:
+                continue
+            method = f"get_device_{kind}_measurements"
             try:
                 await fetch_measurements()
                 debug_snapshot("history request", partial(dict, method=method))
@@ -675,10 +690,13 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 TimeoutError,
                 ValidationError,
             ) as err:
-                self._next_history_refresh = now + self._poll_interval.total_seconds()
+                self._next_history_refresh[kind] = (
+                    now + self._poll_interval.total_seconds()
+                )
                 self.logger.debug(
-                    "Daily measurements unavailable: %s",
+                    "Daily measurements unavailable: %s (%s)",
                     type(err).__name__,
+                    method,
                 )
 
     async def _refresh_http_realtime(
@@ -763,7 +781,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     "parameter_interval_seconds": _PARAMETER_REFRESH_SECONDS,
                     "history_interval_seconds": _HISTORY_REFRESH_SECONDS,
                     "parameter_refresh_due": now >= self._next_parameter_refresh,
-                    "history_refresh_due": now >= self._next_history_refresh
+                    "history_refresh_due": now
+                    >= min(self._next_history_refresh.values())
                     or today != self._history_date,
                     "history_date_changed": today != self._history_date,
                     "local_date": today.isoformat(),
@@ -782,7 +801,10 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     partial(self._apply_http_update, device),
                 )
 
-            if now >= self._next_history_refresh or today != self._history_date:
+            if (
+                now >= min(self._next_history_refresh.values())
+                or today != self._history_date
+            ):
                 await self._refresh_measurement_history(now, today)
 
             if self.http_only:
