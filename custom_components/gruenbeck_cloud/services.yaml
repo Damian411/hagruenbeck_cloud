@@ -36,3 +36,10 @@ regenerate:
       selector:
         device:
           integration: gruenbeck_cloud
+activate_boost_mode:
+  fields:
+    device_id:
+      required: false
+      selector:
+        device:
+          integration: gruenbeck_cloud

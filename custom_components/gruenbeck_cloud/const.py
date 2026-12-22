@@ -69,5 +69,6 @@ SERVICE_UPDATE_DEVICE_PARAMETERS_SCHEMA = vol.Schema(
 SERVICE_GET_SALT_MEASUREMENTS: Final = "get_device_salt_measurements"
 SERVICE_GET_WATER_MEASUREMENTS: Final = "get_device_water_measurements"
 SERVICE_REGENERATE: Final = "regenerate"
+SERVICE_ACTIVATE_BOOST_MODE: Final = "activate_boost_mode"
 
 CONF_ALARM_NOTIFICATIONS: Final = "alarm_notifications"
