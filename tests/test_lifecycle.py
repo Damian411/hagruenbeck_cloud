@@ -212,7 +212,12 @@ async def test_history_failure(failed: str) -> None:
         get_device_salt_measurements=AsyncMock(),
     )
     getattr(api, f"get_device_{failed}_measurements").side_effect = TimeoutError
-    coordinator = Mock(api=api, _poll_interval=timedelta(minutes=15))
+    coordinator = Mock(
+        api=api,
+        _poll_interval=timedelta(minutes=15),
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
+        _history_date=None,
+    )
     today = date(2026, 12, 13)
     await cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
         coordinator, 100.0, today
@@ -220,7 +225,14 @@ async def test_history_failure(failed: str) -> None:
     api.get_device_water_measurements.assert_awaited_once_with()
     api.get_device_salt_measurements.assert_awaited_once_with()
     assert coordinator._history_date == today
-    assert coordinator._next_history_refresh == 1000.0
+    assert coordinator._next_history_refresh == {
+        kind: 1000.0 if kind == failed else 3700.0 for kind in ("water", "salt")
+    }
+    coordinator.logger.debug.assert_called_once_with(
+        "Daily measurements unavailable: %s (%s)",
+        "TimeoutError",
+        f"get_device_{failed}_measurements",
+    )
 
 
 def test_alarm_events() -> None:

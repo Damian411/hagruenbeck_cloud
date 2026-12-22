@@ -174,13 +174,15 @@ async def test_history_request_failure_keeps_retry_schedule(
             get_device_water_measurements=water, get_device_salt_measurements=salt
         ),
         _poll_interval=timedelta(minutes=15),
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
+        _history_date=None,
     )
     await cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
         coordinator, 100, date(2026, 12, 18)
     )
     water.assert_awaited_once()
     salt.assert_awaited_once()
-    assert coordinator._next_history_refresh == 1000
+    assert coordinator._next_history_refresh == {"water": 1000, "salt": 3700}
 
 
 @pytest.mark.asyncio
@@ -250,6 +252,8 @@ async def test_history_hard_failure_does_not_issue_second_request(
             get_device_water_measurements=water, get_device_salt_measurements=salt
         ),
         _poll_interval=timedelta(minutes=15),
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
+        _history_date=None,
     )
     with pytest.raises(failure):
         await cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
@@ -257,4 +261,4 @@ async def test_history_hard_failure_does_not_issue_second_request(
         )
     water.assert_awaited_once()
     salt.assert_not_awaited()
-    assert coordinator._next_history_refresh == 3700
+    assert coordinator._next_history_refresh == {"water": 3700, "salt": 3700}

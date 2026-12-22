@@ -151,7 +151,7 @@ async def test_poll_plan_does_not_change_api_calls(
         http_only=http_only,
         _poll_interval=timedelta(minutes=15),
         _next_parameter_refresh=0.0,
-        _next_history_refresh=0.0,
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,
         _read_http_update=AsyncMock(),
         _apply_http_update=Mock(),
@@ -195,7 +195,12 @@ async def test_history_request_diagnostics(
         get_device_water_measurements=AsyncMock(),
         get_device_salt_measurements=AsyncMock(),
     )
-    coordinator = Mock(api=api, _poll_interval=timedelta(minutes=15))
+    coordinator = Mock(
+        api=api,
+        _poll_interval=timedelta(minutes=15),
+        _next_history_refresh={"water": 0.0, "salt": 0.0},
+        _history_date=None,
+    )
     today = date(2026, 12, 11)
     with caplog.at_level(debug_level, logger=runtime_debug.__name__):
         await cloud.GruenbeckCloudCoordinator._refresh_measurement_history(
@@ -204,7 +209,7 @@ async def test_history_request_diagnostics(
     api.get_device_water_measurements.assert_awaited_once_with()
     api.get_device_salt_measurements.assert_awaited_once_with()
     assert coordinator._history_date == today
-    assert coordinator._next_history_refresh == 3700.0
+    assert coordinator._next_history_refresh == {"water": 3700.0, "salt": 3700.0}
     for method in ("get_device_water_measurements", "get_device_salt_measurements"):
         message = f"Runtime diagnostics [history request]: {{'method': '{method}'}}"
         assert (message in caplog.text) == (debug_level == logging.DEBUG)
