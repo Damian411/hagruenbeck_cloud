@@ -173,6 +173,7 @@ async def test_history_request_failure_keeps_retry_schedule(
         api=Mock(
             get_device_water_measurements=water, get_device_salt_measurements=salt
         ),
+        http_only=False,
         _poll_interval=timedelta(minutes=15),
         _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,
@@ -251,6 +252,7 @@ async def test_history_hard_failure_does_not_issue_second_request(
         api=Mock(
             get_device_water_measurements=water, get_device_salt_measurements=salt
         ),
+        http_only=False,
         _poll_interval=timedelta(minutes=15),
         _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,

@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from copy import copy
 from dataclasses import fields, replace
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import partial
 import logging
 import math
@@ -47,6 +47,7 @@ from .api.exceptions import (
     ResponseStatusError,
     TransportError,
 )
+from .api.history import HistoryPayloadError
 from .api.models import Device, DeviceError, DeviceRealtimeInfo
 from .api_debug import API_LOGGER
 from .auth_diagnostics import DiagnosticGruenbeckCloud
@@ -320,6 +321,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._next_parameter_refresh = 0.0
         self._next_history_refresh = {"water": 0.0, "salt": 0.0}
         self._history_date: date | None = None
+        self._history_values_fallback_date: date | None = None
         self._debug_system_logged = False
         self._last_successful_poll: float | None = None
         self.debug_sensor_snapshot: Callable[[Device], object] | None = None
@@ -657,13 +659,77 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 self.parameter_update_previous_data = None
 
     async def _refresh_measurement_history(self, now: float, today: date) -> None:
-        """Refresh each daily history independently when due."""
+        """Refresh combined history when supported, otherwise each legacy history."""
         due = {
             kind
             for kind, deadline in self._next_history_refresh.items()
             if now >= deadline or today != self._history_date
         }
         self._history_date = today
+        if not due:
+            return
+
+        if self.http_only and self._history_values_fallback_date != today:
+            # One request supplies both histories. Retain the previous snapshot
+            # and retry at the next poll if the request fails transiently.
+            retry = now + self._poll_interval.total_seconds()
+            self._next_history_refresh.update(water=retry, salt=retry)
+            try:
+                history = await self.api.refresh_device_history_values()
+            except (AuthenticationError, ConnectionFailure):
+                raise
+            except ResponseError as err:
+                unsupported = isinstance(err, ResponseStatusError) and err.status in (
+                    404,
+                    405,
+                    501,
+                )
+                if not unsupported and not isinstance(err, HistoryPayloadError):
+                    self.logger.debug(
+                        "Combined history unavailable: %s", type(err).__name__
+                    )
+                    return
+                # Unsupported endpoints or incompatible payloads use the
+                # existing legacy requests for the rest of this local day.
+                self._history_values_fallback_date = today
+                due = {"water", "salt"}
+                self.logger.debug(
+                    "Combined history unavailable; using legacy history: %s",
+                    type(err).__name__,
+                )
+            except (
+                ClientStateError,
+                TransportError,
+                ClientError,
+                TimeoutError,
+                ValidationError,
+            ) as err:
+                self.logger.debug(
+                    "Combined history unavailable: %s", type(err).__name__
+                )
+                return
+            else:
+                debug_snapshot(
+                    "history request",
+                    partial(dict, method="refresh_device_history_values"),
+                )
+                yesterday = today - timedelta(days=1)
+                if any(entry.date == yesterday for entry in history.days):
+                    # Calculate the actual next local midnight, including DST.
+                    local_now = dt_util.now()
+                    midnight = datetime.combine(
+                        today + timedelta(days=1), time.min, tzinfo=local_now.tzinfo
+                    )
+                    next_refresh = monotonic() + max(
+                        0.0, midnight.timestamp() - local_now.timestamp()
+                    )
+                else:
+                    # Cloud aggregation may lag behind the local date change.
+                    # Retry hourly rather than every realtime poll.
+                    next_refresh = now + _HISTORY_REFRESH_SECONDS
+                self._next_history_refresh.update(water=next_refresh, salt=next_refresh)
+                return
+
         # Reserve due slots before making requests, preserving the existing
         # schedule if a hard failure aborts the poll.
         for kind in due:
@@ -779,7 +845,12 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     "http_only": self.http_only,
                     "configured_interval_seconds": self._poll_interval.total_seconds(),
                     "parameter_interval_seconds": _PARAMETER_REFRESH_SECONDS,
-                    "history_interval_seconds": _HISTORY_REFRESH_SECONDS,
+                    "history_interval_seconds": (
+                        24 * 60 * 60
+                        if self.http_only
+                        and self._history_values_fallback_date != today
+                        else _HISTORY_REFRESH_SECONDS
+                    ),
                     "parameter_refresh_due": now >= self._next_parameter_refresh,
                     "history_refresh_due": now
                     >= min(self._next_history_refresh.values())

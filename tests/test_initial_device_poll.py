@@ -11,6 +11,7 @@ from custom_components.gruenbeck_cloud.api.const import DEVICE_SERIES
 from custom_components.gruenbeck_cloud.api.exceptions import (
     AuthenticationError,
     RequestTimeoutError,
+    ResponseStatusError,
 )
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import DOMAIN
@@ -36,6 +37,7 @@ def coordinator(
         _next_parameter_refresh=0.0,
         _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,
+        _history_values_fallback_date=None,
         unsub=None,
     )
     result._refresh_measurement_history = partial(
@@ -89,6 +91,34 @@ async def test_initial_and_scheduled_poll(
     )
     record = discovery(series)
     request = coordinator.api._http_request
+    combined = coordinator.http_only
+    history: list[object]
+    if combined:
+        history = [
+            {
+                "values": {
+                    "days": {
+                        "2025-12-31T00:00:00": {
+                            "waterUsage": 123,
+                            "saltUsage": 45,
+                            "limeRetained": 12,
+                        },
+                    },
+                    "months": {},
+                    "years": {},
+                },
+            },
+        ]
+        history_paths = ["/api/devices/test-device/measurements/history-values"]
+    else:
+        history = [
+            [{"date": "2025-12-31", "value": 123}],
+            [{"date": "2025-12-31", "value": 45}],
+        ]
+        history_paths = [
+            "/api/devices/test-device/measurements/water",
+            "/api/devices/test-device/measurements/salt",
+        ]
     request.side_effect = [
         [record],
         {
@@ -99,8 +129,7 @@ async def test_initial_and_scheduled_poll(
             "calcRegMo1": "18:00",
         },
         {"prawhard": 20},
-        [{"date": "2025-12-31", "value": 123}],
-        [{"date": "2025-12-31", "value": 45}],
+        *history,
         {"id": "test-device", "name": "Updated details"},
     ]
     poll = partial(cloud.GruenbeckCloudCoordinator._async_poll_data, coordinator)
@@ -113,8 +142,7 @@ async def test_initial_and_scheduled_poll(
         "/api/devices",
         "/api/devices/test-device/",
         "/api/devices/test-device/parameters",
-        "/api/devices/test-device/measurements/water",
-        "/api/devices/test-device/measurements/salt",
+        *history_paths,
     ]
     clock.return_value += 900.0
     second = await poll()
@@ -126,6 +154,8 @@ async def test_initial_and_scheduled_poll(
     assert second.additional_measurements.calculated_regeneration_time == "18:00"
     assert second.water == first.water
     assert second.salt == first.salt
+    assert second.history_values == first.history_values
+    assert (second.history_values is not None) == combined
     assert second.water is not None
     assert second.salt is not None
     assert [(entry.date, entry.value) for entry in second.water] == [
@@ -134,7 +164,7 @@ async def test_initial_and_scheduled_poll(
     assert [(entry.date, entry.value) for entry in second.salt] == [
         (date(2025, 12, 31), 45)
     ]
-    assert request.await_count == 6
+    assert request.await_count == (5 if combined else 6)
     assert request_paths(request)[-1] == "/api/devices/test-device/"
     assert coordinator.update_interval == timedelta(minutes=15)
     if coordinator.http_only:
@@ -279,13 +309,19 @@ async def test_history_retries_are_independent(
         return device
 
     details = {"id": "test-device"}
+    # HTTP + Realtime can use the legacy retry policy after a P11 fallback.
+    fallback = [ResponseStatusError(status=404)] if coordinator.http_only else []
+    fallback_path = (
+        [details_path + "measurements/history-values"] if coordinator.http_only else []
+    )
     await run_poll(
         100.0,
-        [[discovery()], details, {}, history(10), history(20)],
+        [[discovery()], details, {}, *fallback, history(10), history(20)],
         [
             "/api/devices",
             details_path,
             details_path + "parameters",
+            *fallback_path,
             *history_paths.values(),
         ],
     )
@@ -335,6 +371,6 @@ async def test_history_retries_are_independent(
     local_now.return_value = datetime(2026, 1, 2, 0, tzinfo=UTC)
     await run_poll(
         7300.0 + 2 * interval,
-        [details, history(70), history(80)],
-        [details_path, *history_paths.values()],
+        [details, *fallback, history(70), history(80)],
+        [details_path, *fallback_path, *history_paths.values()],
     )

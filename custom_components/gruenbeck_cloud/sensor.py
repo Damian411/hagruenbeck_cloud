@@ -30,6 +30,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
 from .api.const import PARAMETER_REGENERATION_STEP
+from .api.history import HistoryKind
 from .api.models import Device
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_M3_X_DH
 from .coordinator import GruenbeckCloudCoordinator
@@ -47,6 +48,15 @@ class GruenbeckCloudEntityDescription(SensorEntityDescription):
     exists_fn: Callable[[Device], bool] = lambda _: True
     extra_attr_fn: Callable[[Device], Mapping[str, Any] | None] = lambda _: None
     value_fn: Callable[[Device], datetime | date | StateType]
+
+
+def _history_attributes(device: Device, kind: HistoryKind) -> Mapping[str, Any] | None:
+    """Keep legacy daily attributes and add cloud totals only when available."""
+    combined = device.history_values.attributes(kind) if device.history_values else {}
+    if kind == "lime":
+        return combined or None
+    entries = device.water if kind == "water" else device.salt
+    return {**combined, "daily_usage": recent_daily_usage(entries)}
 
 
 #
@@ -101,7 +111,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WATER,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.soft_water_quantity,
-        extra_attr_fn=lambda device: {"daily_usage": recent_daily_usage(device.water)},
+        extra_attr_fn=lambda device: _history_attributes(device, "water"),
     ),
     # Regeneration counter
     GruenbeckCloudEntityDescription(
@@ -192,7 +202,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         device_class=SensorDeviceClass.WEIGHT,
         state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda device: device.realtime.salt_consumption,
-        extra_attr_fn=lambda device: {"daily_usage": recent_daily_usage(device.salt)},
+        extra_attr_fn=lambda device: _history_attributes(device, "salt"),
     ),
     GruenbeckCloudEntityDescription(
         key="lime_retained",
@@ -202,6 +212,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=0,
         value_fn=lambda device: device.additional_measurements.lime_retained,
+        extra_attr_fn=lambda device: _history_attributes(device, "lime"),
     ),
     GruenbeckCloudEntityDescription(
         key="installed_on",
