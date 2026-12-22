@@ -463,7 +463,9 @@ def test_off_probe_diagnostics(
     assert "secret-" not in caplog.text
 
 
-def test_history_values_date_keys_and_redaction(caplog: pytest.LogCaptureFixture) -> None:
+def test_history_values_date_keys_and_redaction(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Preserve dated usage buckets without exposing other dynamic keys or secrets."""
     path = "/api/devices/secret-device/measurements/history-values"
     payload = {
@@ -487,7 +489,9 @@ def test_history_values_date_keys_and_redaction(caplog: pytest.LogCaptureFixture
         _http_log(path, payload)
     record = api_debug.diagnostic_record(_url(path), "GET", 200, None, payload)
     assert record is not None
-    snapshot = json.loads(record["response"])
+    response = record["response"]
+    assert isinstance(response, str)
+    snapshot = json.loads(response)
     assert snapshot["values"]["days"]["2026-12-22T00:00:00Z"] == {
         "waterUsage": 42,
         "saltUsage": 0,
@@ -498,14 +502,18 @@ def test_history_values_date_keys_and_redaction(caplog: pytest.LogCaptureFixture
     assert "123456789" not in caplog.text
     assert "secret-" not in caplog.text
     assert "2026-12-22" not in snapshot
-    assert caplog.records[-1].args[2] == snapshot
+    args = caplog.records[-1].args
+    assert isinstance(args, tuple)
+    assert args[2] == snapshot
     assert payload == original
-    assert "2026-12-22T00:00:00Z" not in api_debug.safe_response(
-        "/measurements/water", payload
-    )["values"]["days"]
+    other = api_debug.safe_response("/measurements/water", payload)
+    assert isinstance(other, dict)
+    assert "2026-12-22T00:00:00Z" not in other["values"]["days"]
 
 
-def test_history_values_unsupported_endpoint_log(caplog: pytest.LogCaptureFixture) -> None:
+def test_history_values_unsupported_endpoint_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Expose the status of an unsupported endpoint without leaking its URL."""
     url = _url("/api/devices/secret-device/measurements/history-values")
     with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):

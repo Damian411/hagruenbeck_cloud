@@ -618,7 +618,44 @@ async def test_history_values_diagnostic_read(
 
 
 @pytest.mark.asyncio
-async def test_history_values_requires_selected_device(client: PyGruenbeckCloud) -> None:
+async def test_history_values_requires_selected_device(
+    client: PyGruenbeckCloud,
+) -> None:
     """Do not perform device discovery or a request when no device is selected."""
     with pytest.raises(ClientStateError):
         await client.get_device_history_values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "endpoint", ["", "parameters", "measurements/water", "measurements/salt"]
+)
+async def test_device_diagnostic_read(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, endpoint: str
+) -> None:
+    """Read the selected endpoint once, leaving the device cache untouched."""
+    device = _device()
+    await client.set_device(device, init=False)
+    before = deepcopy(device)
+    payload = {"water": [{"date": "2026-12-22", "value": 20}]}
+    request = AsyncMock(return_value=payload)
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await client.read_device_diagnostic(endpoint) is payload
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    assert request.await_args.kwargs["url"].path == (
+        f"/api/devices/test-device/{endpoint}"
+    )
+    assert request.await_args.kwargs["method"] == "GET"
+    assert client.device is device
+    assert device == before
+
+
+@pytest.mark.asyncio
+async def test_device_diagnostic_rejects_unknown_endpoint(
+    client: PyGruenbeckCloud,
+) -> None:
+    """Reject arbitrary paths before issuing an authenticated request."""
+    await client.set_device(_device(), init=False)
+    with pytest.raises(ClientStateError, match="Unsupported diagnostic endpoint"):
+        await client.read_device_diagnostic("unknown")

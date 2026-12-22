@@ -35,7 +35,7 @@ async def test_manual_realtime_button_setup(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Register all six manual diagnostic buttons for every device series."""
+    """Register all eleven manual diagnostic buttons for every device series."""
     device = Device(
         type=121,
         has_error=False,
@@ -52,6 +52,8 @@ async def test_manual_realtime_button_setup(
         realtime_off=AsyncMock(),
         leave_sd=AsyncMock(),
         get_device_history_values=AsyncMock(),
+        get_devices=AsyncMock(),
+        read_device_diagnostic=AsyncMock(),
     )
     coordinator = Mock(data=device, http_only=http_only, api=api)
     entry = Mock(entry_id="entry")
@@ -66,14 +68,38 @@ async def test_manual_realtime_button_setup(
     await button.async_setup_entry(hass, entry, add)
     add.assert_called_once()
     entities = add.call_args.args[0]
-    assert len(entities) == 6
+    assert len(entities) == 11
     assert api.mock_calls == []
-    history = entities.pop()
-    assert history.translation_key == "history_values"
-    assert history.unique_id == "test-serial_history_values"
-    assert not history.entity_registry_enabled_default
-    await history.async_press()
-    assert api.mock_calls == [call.get_device_history_values()]
+    reads = {
+        "device_list": call.get_devices(),
+        "device_info": call.read_device_diagnostic(""),
+        "device_parameters": call.read_device_diagnostic("parameters"),
+        "water_measurements": call.read_device_diagnostic("measurements/water"),
+        "salt_measurements": call.read_device_diagnostic("measurements/salt"),
+        "history_values": call.get_device_history_values(),
+    }
+    by_key = {entity.translation_key: entity for entity in entities}
+    assert [entity.translation_key for entity in entities] == [
+        "device_list",
+        "device_info",
+        "device_parameters",
+        "realtime_enter",
+        "realtime_refresh",
+        "realtime_update",
+        "water_measurements",
+        "salt_measurements",
+        "realtime_leave",
+        "realtime_off",
+        "history_values",
+    ]
+    for key, expected_read in reads.items():
+        entity = by_key[key]
+        assert entity.unique_id == f"test-serial_{key}"
+        assert not entity.entity_registry_enabled_default
+        assert entity.entity_registry_visible_default
+        api.reset_mock()
+        await entity.async_press()
+        assert api.mock_calls == [expected_read]
     coordinator.async_request_refresh.assert_not_called()
     coordinator.async_set_updated_data.assert_not_called()
     api.reset_mock()
@@ -90,7 +116,9 @@ async def test_manual_realtime_button_setup(
         "leave": call.leave_sd(),
     }
     by_command = {
-        entity.translation_key.removeprefix("realtime_"): entity for entity in entities
+        entity.translation_key.removeprefix("realtime_"): entity
+        for entity in entities
+        if entity.translation_key.startswith("realtime_")
     }
     assert set(by_command) == set(commands)
     for command, expected in commands.items():
@@ -171,17 +199,23 @@ def test_off_button_translation(resource: str, name: str) -> None:
     root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
     data = json.loads((root / resource).read_text(encoding="utf-8"))
     buttons = data["entity"]["button"]
-    assert buttons["realtime_off"]["name"] == f"P4 – {name}"
-    commands = ("enter", "refresh", "update", "off", "leave")
-    for phase, command in enumerate(commands, start=1):
-        assert buttons[f"realtime_{command}"]["name"].startswith(f"P{phase} – ")
-    assert set(buttons) >= {
+    assert buttons["realtime_off"]["name"] == f"P10 – {name}"
+    keys = (
+        "device_list",
+        "device_info",
+        "device_parameters",
         "realtime_enter",
         "realtime_refresh",
         "realtime_update",
-        "realtime_off",
+        "water_measurements",
+        "salt_measurements",
         "realtime_leave",
-    }
+        "realtime_off",
+        "history_values",
+    )
+    for phase, key in enumerate(keys, start=1):
+        assert buttons[key]["name"].startswith(f"P{phase:02d} – ")
+    assert set(buttons) >= set(keys)
 
 
 @pytest.mark.asyncio
@@ -386,4 +420,22 @@ def test_history_values_button_translation(resource: str, name: str) -> None:
     """Use the next phase label in each translation."""
     root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
     data = json.loads((root / resource).read_text(encoding="utf-8"))
-    assert data["entity"]["button"]["history_values"]["name"] == f"P6 – {name}"
+    assert data["entity"]["button"]["history_values"]["name"] == f"P11 – {name}"
+
+
+@pytest.mark.asyncio
+async def test_device_read_button_failure(caplog: pytest.LogCaptureFixture) -> None:
+    """Never chain or log raw details from a failed diagnostic read."""
+    api = Mock(
+        read_device_diagnostic=AsyncMock(side_effect=ResponseStatusError("secret"))
+    )
+    coordinator = Mock(data=Mock(serial_number="serial"), api=api)
+    entity = button.GruenbeckCloudReadButton(coordinator, "water_measurements")
+    with caplog.at_level(logging.DEBUG, logger=button.__package__):
+        with pytest.raises(
+            HomeAssistantError, match="Could not read water-measurements"
+        ):
+            await entity.async_press()
+    assert api.mock_calls == [call.read_device_diagnostic("measurements/water")]
+    assert "secret" not in caplog.text
+    coordinator.async_request_refresh.assert_not_called()

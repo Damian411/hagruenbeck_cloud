@@ -106,23 +106,38 @@
   },
   "entity": {
     "button": {
+      "device_list": {
+        "name": "P01 – Geräteliste abrufen"
+      },
+      "device_info": {
+        "name": "P02 – Geräteinformationen abrufen"
+      },
+      "device_parameters": {
+        "name": "P03 – Geräteparameter abrufen"
+      },
       "realtime_enter": {
-        "name": "P1 – Realtime Enter senden"
+        "name": "P04 – Realtime Enter senden"
       },
       "realtime_refresh": {
-        "name": "P2 – Realtime Refresh senden"
+        "name": "P05 – Realtime Refresh senden"
       },
       "realtime_update": {
-        "name": "P3 – Realtime Update lesen"
+        "name": "P06 – Realtime Update lesen"
       },
-      "realtime_off": {
-        "name": "P4 – LED-Ring ausschalten"
+      "water_measurements": {
+        "name": "P07 – Wasserhistorie abrufen"
+      },
+      "salt_measurements": {
+        "name": "P08 – Salzhistorie abrufen"
       },
       "realtime_leave": {
-        "name": "P5 – Realtime Leave senden"
+        "name": "P09 – Realtime Leave senden"
+      },
+      "realtime_off": {
+        "name": "P10 – LED-Ring ausschalten"
       },
       "history_values": {
-        "name": "P6 – Verbrauchshistorie abrufen"
+        "name": "P11 – Verbrauchshistorie abrufen"
       }
     },
     "select": {
