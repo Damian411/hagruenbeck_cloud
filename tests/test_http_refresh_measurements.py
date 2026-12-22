@@ -669,18 +669,17 @@ async def test_empty_update_retains_last_observed_sample(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("refresh_responses", "average", "retained"),
+    ("refresh_response", "average", "retained"),
     [
-        ([{"maverage": 352}], 352, False),
-        ([{}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
-        (["", {}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
-        (["", {}, {}], 316, True),
+        ({"maverage": 352, "hwaterusage0": 89}, 352, False),
+        ({}, 316, True),
+        ("", 316, True),
     ],
 )
 async def test_http_request_builder_preserves_refresh_cycle(
     device: Device,
     monkeypatch: pytest.MonkeyPatch,
-    refresh_responses: list[dict[str, int] | str],
+    refresh_response: dict[str, int] | str,
     average: int,
     retained: bool,
 ) -> None:
@@ -695,7 +694,7 @@ async def test_http_request_builder_preserves_refresh_cycle(
     )
     timeline: list[tuple[str, str | int]] = []
     update_data = {"mrescapa1": 1177, "hwaterusage0": 0}
-    responses = iter([refresh_responses[0], update_data, *refresh_responses[1:]])
+    responses = iter([refresh_response, update_data])
 
     async def request(**kwargs: Any) -> dict[str, int] | str:
         timeline.append(("request", kwargs["url"].path))
@@ -723,8 +722,6 @@ async def test_http_request_builder_preserves_refresh_cycle(
     update_path = f"/api/devices/{device.id}/update"
     expected: list[tuple[str, str | int]] = [("request", refresh_path), ("wait", 10)]
     expected.append(("request", update_path))
-    for _ in refresh_responses[1:]:
-        expected.extend([("wait", 2), ("request", refresh_path)])
     assert timeline == expected
     assert device.realtime.remaining_capacity_volume == 1177
     assert device.additional_measurements.refresh_hwaterusage0 == 0

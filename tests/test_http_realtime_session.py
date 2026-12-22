@@ -32,7 +32,7 @@ def api() -> Mock:
 
 @pytest.fixture
 def wait(api: Mock, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """Record both waits in the same call sequence without delaying tests."""
+    """Record the wait in the same call sequence without delaying tests."""
     delay = AsyncMock()
     monkeypatch.setattr(realtime, "sleep", delay)
     api.attach_mock(delay, "wait")
@@ -41,19 +41,15 @@ def wait(api: Mock, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 
 @pytest.mark.asyncio
 async def test_successful_http_session(api: Mock, wait: AsyncMock) -> None:
-    """Read once, then retry twice when both refresh responses are empty."""
+    """Read once after the wait, even when the refresh response is empty."""
     session = realtime.HttpRealtimeSession(api)
     assert await session.refresh(api.read_update) is True
     assert api.mock_calls == [
         call.refresh_sd(),
         call.wait(10),
         call.read_update(),
-        call.wait(2),
-        call.refresh_sd(),
-        call.wait(2),
-        call.refresh_sd(),
     ]
-    assert wait.await_args_list == [call(10), call(2), call(2)]
+    assert wait.await_args_list == [call(10)]
     api.connect.assert_not_awaited()
     await session.close()
     with pytest.raises(ClientStateError, match="closed"):
@@ -102,31 +98,27 @@ async def test_real_request_timeout(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wait_number", [1, 2, 3])
-async def test_task_cancel_during_wait(
-    api: Mock, wait: AsyncMock, wait_number: int
-) -> None:
-    """Cancellation during either wait sends no cleanup requests."""
+async def test_task_cancel_during_wait(api: Mock, wait: AsyncMock) -> None:
+    """Cancellation during the wait sends no update or cleanup requests."""
     session = realtime.HttpRealtimeSession(api)
     waiting = asyncio.Event()
 
     async def blocked_wait(_: int) -> None:
-        if wait.await_count == wait_number:
-            waiting.set()
-            await asyncio.Event().wait()
+        waiting.set()
+        await asyncio.Event().wait()
 
     wait.side_effect = blocked_wait
     poll = asyncio.create_task(session.refresh(api.read_update))
     await asyncio.wait_for(waiting.wait(), timeout=1)
     api.off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
-    assert api.read_update.await_count == int(wait_number > 1)
+    api.read_update.assert_not_awaited()
     poll.cancel()
     with pytest.raises(asyncio.CancelledError):
         await poll
     api.off.assert_not_awaited()
     api.leave_sd.assert_not_awaited()
-    assert api.read_update.await_count == int(wait_number > 1)
+    api.read_update.assert_not_awaited()
     api.connect.assert_not_awaited()
     await session.close()
     with pytest.raises(ClientStateError, match="closed"):
@@ -167,55 +159,26 @@ async def test_shutdown_listener_is_registered_once() -> None:
 
 
 @pytest.mark.asyncio
-async def test_three_refreshes_when_first_two_are_empty(
+async def test_single_refresh_when_empty(
     api: Mock, wait: AsyncMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Retry empty refreshes without cleanup requests."""
+    """Never retry empty refreshes or send cleanup requests."""
     session = realtime.HttpRealtimeSession(api)
     caplog.set_level(logging.DEBUG)
-    for count in (3, 6, 9, 12, 15):
+    for count in range(1, 6):
         assert await session.refresh(api.read_update)
         assert api.refresh_sd.await_count == count
     assert api.off.await_count == api.leave_sd.await_count == 0
     assert api.read_update.await_count == 5
-    assert wait.await_args_list == [call(10), call(2), call(2)] * 5
+    assert wait.await_args_list == [call(10)] * 5
     sessions = [msg for msg in caplog.messages if "[HTTP realtime session]" in msg]
     assert len(sessions) == 5
-    assert all("'wait_seconds': 14" in msg for msg in sessions)
+    assert all("'wait_seconds': 10" in msg for msg in sessions)
     markers = [msg for msg in caplog.messages if "[HTTP refresh request]" in msg]
     assert markers == [
         f"Runtime diagnostics [HTTP refresh request]: {{'number': {number}}}"
-        for number in [1, 2, 3] * 5
+        for number in [1] * 5
     ]
-
-
-@pytest.mark.asyncio
-async def test_second_refresh_timeout(api: Mock, wait: AsyncMock) -> None:
-    """Keep the first successful refresh and do not retry the second."""
-    api.refresh_sd.side_effect = [False, TimeoutError()]
-    session = realtime.HttpRealtimeSession(api)
-    assert await session.refresh(api.read_update)
-    assert api.refresh_sd.await_count == 2
-    assert wait.await_args_list == [call(10), call(2)]
-    api.off.assert_not_awaited()
-    api.leave_sd.assert_not_awaited()
-    api.read_update.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error", [asyncio.CancelledError, AuthenticationError])
-async def test_interrupted_second_refresh(
-    api: Mock, wait: AsyncMock, error: type[BaseException]
-) -> None:
-    """Propagate cancellation or missing authentication."""
-    api.refresh_sd.side_effect = [False, error()]
-    session = realtime.HttpRealtimeSession(api)
-    with pytest.raises(error):
-        await session.refresh(api.read_update)
-    assert wait.await_args_list == [call(10), call(2)]
-    api.off.assert_not_awaited()
-    api.leave_sd.assert_not_awaited()
-    api.read_update.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -255,7 +218,7 @@ async def test_auth_failure_preserved(api: Mock, wait: AsyncMock, stage: str) ->
 
 
 @pytest.mark.asyncio
-async def test_populated_first_refresh_skips_retry(api: Mock, wait: AsyncMock) -> None:
+async def test_populated_refresh_reads_update_once(api: Mock, wait: AsyncMock) -> None:
     """Wait for the device even if the first response already contains data."""
     api.refresh_sd.return_value = True
     session = realtime.HttpRealtimeSession(api)
@@ -297,29 +260,12 @@ async def test_refresh_response_presence(
 
 
 @pytest.mark.asyncio
-async def test_populated_second_refresh_skips_third(api: Mock, wait: AsyncMock) -> None:
-    """Stop when the second response returns data, after the single update."""
-    api.refresh_sd.side_effect = [False, True]
-    session = realtime.HttpRealtimeSession(api)
-    assert await session.refresh(api.read_update)
-    assert api.mock_calls == [
-        call.refresh_sd(),
-        call.wait(10),
-        call.read_update(),
-        call.wait(2),
-        call.refresh_sd(),
-    ]
-    assert wait.await_args_list == [call(10), call(2)]
-
-
-@pytest.mark.asyncio
-async def test_third_refresh_timeout_keeps_update(api: Mock, wait: AsyncMock) -> None:
-    """Never send a fourth request or repeat update on recoverable errors."""
-    api.refresh_sd.side_effect = [False, False, TimeoutError()]
-    session = realtime.HttpRealtimeSession(api)
+async def test_empty_refresh_applies_update(api: Mock, wait: AsyncMock) -> None:
+    """Apply the single update even when the refresh response is empty."""
     apply_update = Mock()
+    session = realtime.HttpRealtimeSession(api)
     assert await session.refresh(api.read_update, apply_update)
+    api.refresh_sd.assert_awaited_once()
     api.read_update.assert_awaited_once()
     apply_update.assert_called_once_with(api.read_update.return_value)
-    assert api.refresh_sd.await_count == 3
-    assert wait.await_args_list == [call(10), call(2), call(2)]
+    wait.assert_awaited_once_with(10)

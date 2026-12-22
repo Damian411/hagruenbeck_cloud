@@ -19,10 +19,9 @@
 
 ## Preserved behavior
 
-HTTP + Realtime retains the current #55 sequence: refresh 1, a 10-second
-wait after a successful response, and one update. Only if refresh 1 is empty,
-wait 2 seconds and send refresh 2; only if refresh 2 is empty, wait another
-2 seconds and send refresh 3. Recoverable errors do not trigger these retries.
+HTTP + Realtime uses one refresh, a 10-second wait after a successful
+response (including an empty response), and one update. No additional
+refresh is sent. A recoverable refresh error still allows one update.
 HTTP + WebSocket retains the 10-second sampling deadline, 5-second second
 refresh threshold, 55-minute connection age limit, one ping attempt per
 active session, idle reader, leave and existing HTTP fallback. Measurement
