@@ -535,7 +535,7 @@
         "name": "Kapazität"
       },
       "flow_rate_peak_value": {
-        "name": "Spitzenwert der Durchflussmenge"
+        "name": "Spitzendurchfluss"
       },
       "exchanger_peak_value": {
         "name": "Spitzenwert des Austauschers"
