@@ -700,7 +700,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             _apply_http_failure(device, self.logger)
 
     async def _read_http_update(self, device: Device) -> dict[str, Any] | None:
-        """Read the update before retries, without decoding it prematurely."""
+        """Read the update before applying the current HTTP sample."""
         try:
             async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
                 data = await self.api.read_http_update(device)
@@ -711,7 +711,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         return data if isinstance(data, dict) else {}
 
     def _apply_http_update(self, device: Device, data: dict[str, Any] | None) -> None:
-        """Decode once after retries, maintaining explicit update precedence."""
+        """Decode the current sample, maintaining explicit update precedence."""
         if data is not None:
             try:
                 device.realtime = _decode_http_realtime(device, data)
