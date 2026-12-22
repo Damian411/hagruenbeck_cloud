@@ -50,9 +50,7 @@ class GruenbeckCloudEntityDescription(SensorEntityDescription):
     value_fn: Callable[[Device], datetime | date | StateType]
 
 
-def _history_attributes(
-    device: Device, kind: HistoryKind
-) -> Mapping[str, Any] | None:
+def _history_attributes(device: Device, kind: HistoryKind) -> Mapping[str, Any] | None:
     """Keep legacy daily attributes and add cloud totals only when available."""
     combined = device.history_values.attributes(kind) if device.history_values else {}
     if kind == "lime":

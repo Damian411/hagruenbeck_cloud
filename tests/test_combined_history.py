@@ -1,9 +1,9 @@
 """Regression coverage for combined cloud history polling."""
 from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
-from zoneinfo import ZoneInfo
 
 import pytest
+from zoneinfo import ZoneInfo
 
 from custom_components.gruenbeck_cloud import coordinator as cloud
 from custom_components.gruenbeck_cloud.api.exceptions import (
