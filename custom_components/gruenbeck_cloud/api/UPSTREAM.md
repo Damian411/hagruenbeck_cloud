@@ -20,7 +20,7 @@ The following Git blob IDs document the source and initial local copies (before 
 
 The initial vendoring tests adapt selected upstream assertions for login, device discovery, and SD/SE device/parameter decoding from `tests/pygruenbeck_cloud_test.py`. They use synthetic inputs and a mocked HTTP transport rather than the upstream local HTTP servers. The recorded upstream authentication responses and cookies are intentionally not copied. Migration step 3 adds direct tests of the vendored client for authentication, HTTP transport, device and parameter operations, and SignalR. All tests use synthetic responses in the existing network-isolated pytest job. See the [API migration validation notes](../../../docs/api-migration-validation.md) for coverage, known limitations, and outstanding real-device validation.
 
-Formatting, lint, and typing hooks initially excluded the five imported Python files to keep the upstream migration reviewable. The remaining exclusions cover only `models.py` and `pygruenbeck_cloud.py`. Review these exceptions as the model and client cleanup continues.
+Formatting, lint, and typing hooks initially excluded the five imported Python files to keep the upstream migration reviewable. All five modules are now covered by the normal repository checks. Keep narrowly scoped suppressions only where the model library generates members dynamically or a specific warning has a documented rationale.
 
 ## Phase 2: Device model consolidation (#96)
 
