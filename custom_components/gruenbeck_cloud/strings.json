@@ -594,6 +594,16 @@
           "description": "Select the device. Required when multiple devices are configured."
         }
       }
+    },
+    "activate_boost_mode": {
+      "description": "Activates boost mode on softliQ:SE and ME devices.",
+      "name": "Activate boost mode",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "Select the device. Required when multiple devices are configured."
+        }
+      }
     }
   },
   "selector": {

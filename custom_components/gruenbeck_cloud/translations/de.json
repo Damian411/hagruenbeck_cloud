@@ -102,6 +102,16 @@
           "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
         }
       }
+    },
+    "activate_boost_mode": {
+      "name": "Boost-Modus aktivieren",
+      "description": "Aktiviert den Boost-Modus bei softliQ:SE und ME.",
+      "fields": {
+        "device_id": {
+          "name": "Anlage",
+          "description": "Anlage auswählen. Bei mehreren konfigurierten Anlagen erforderlich."
+        }
+      }
     }
   },
   "entity": {

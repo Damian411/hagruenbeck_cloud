@@ -627,6 +627,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         with _service_api_errors():
             await self.api.regenerate()
 
+    async def service_activate_boost_mode(self, call: ServiceCall) -> None:
+        """Activate boost mode on the selected device."""
+        with _service_api_errors():
+            await self.api.activate_boost_mode()
+
     async def service_change_settings(self, call: ServiceCall) -> None:
         """Service for update device settings."""
         data = {

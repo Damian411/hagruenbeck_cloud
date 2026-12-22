@@ -600,6 +600,31 @@ class PyGruenbeckCloud:
 
         return self.device
 
+    async def activate_boost_mode(
+        self,
+    ) -> Device:
+        """Activate boost mode on a supported device."""
+        if self.device is None:
+            raise ClientStateError("You need to select a device first")
+
+        if self.device.series.strip().lower().replace(":", ".") not in {
+            DEVICE_SERIES["SOFTLIQSE"].lower(),
+            "softliq.me",
+        }:
+            raise ClientStateError("Boost mode is only supported for SE and ME")
+
+        token = await self._get_web_access_token()
+
+        await self._request_endpoint(
+            "activate_boost_mode",
+            {
+                PARAM_NAME_ACCESS_TOKEN: token,
+                PARAM_NAME_DEVICE_ID: self.device.id,
+            },
+        )
+
+        return self.device
+
     async def enter_sd(
         self,
     ) -> None:

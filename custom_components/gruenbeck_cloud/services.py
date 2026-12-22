@@ -20,6 +20,7 @@ from homeassistant.helpers import device_registry as dr
 
 from .const import (
     DOMAIN,
+    SERVICE_ACTIVATE_BOOST_MODE,
     SERVICE_GET_SALT_MEASUREMENTS,
     SERVICE_GET_WATER_MEASUREMENTS,
     SERVICE_REGENERATE,
@@ -150,6 +151,9 @@ def _register_services(hass: HomeAssistant) -> None:
     async def regenerate(call: ServiceCall) -> None:
         await _resolve_coordinator(hass, call).service_regenerate(call)
 
+    async def activate_boost_mode(call: ServiceCall) -> None:
+        await _resolve_coordinator(hass, call).service_activate_boost_mode(call)
+
     async def salt_measurements(call: ServiceCall) -> ServiceResponse:
         coordinator = _resolve_coordinator(hass, call)
         return await coordinator.service_get_device_salt_measurements(call)
@@ -168,6 +172,12 @@ def _register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_REGENERATE,
         regenerate,
+        schema=_DEVICE_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ACTIVATE_BOOST_MODE,
+        activate_boost_mode,
         schema=_DEVICE_SCHEMA,
     )
     hass.services.async_register(

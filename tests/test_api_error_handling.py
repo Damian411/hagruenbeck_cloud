@@ -101,6 +101,7 @@ async def test_unexpected_poll_error_is_diagnosable(http_only: bool) -> None:
     ("service", "api_method", "argument"),
     [
         ("service_regenerate", "regenerate", None),
+        ("service_activate_boost_mode", "activate_boost_mode", None),
         (
             "service_get_device_water_measurements",
             "get_device_water_measurements",

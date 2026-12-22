@@ -171,6 +171,7 @@ async def test_device_details_invalid_response(
         "get_device_water_measurements",
         "get_device_salt_measurements",
         "regenerate",
+        "activate_boost_mode",
         "enter_sd",
         "refresh_sd",
         "leave_sd",
@@ -490,6 +491,42 @@ async def test_regeneration_request(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("series", ["softliQ.SE", "softliQ:ME", "softliQ.ME"])
+async def test_boost_request(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, series: str
+) -> None:
+    """Send exactly one boost command without changing cached device state."""
+    device = _device()
+    device.series = series
+    await client.set_device(device, init=False)
+    before = deepcopy(device)
+    request = AsyncMock(return_value={})
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await client.activate_boost_mode() is device
+    request.assert_awaited_once()
+    assert device == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("series", ["softliQ.C", "softliQ.D", "softliQ.LB"])
+async def test_boost_rejects_unconfirmed_series(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, series: str
+) -> None:
+    """Reject unsupported series before authentication or cloud I/O."""
+    device = _device()
+    device.series = series
+    await client.set_device(device, init=False)
+    token = AsyncMock()
+    request = AsyncMock()
+    monkeypatch.setattr(client, "_get_web_access_token", token)
+    monkeypatch.setattr(client, "_http_request", request)
+    with pytest.raises(ClientStateError, match="only supported"):
+        await client.activate_boost_mode()
+    token.assert_not_awaited()
+    request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_diagnostics_redact_serial_and_authentication(
     client: PyGruenbeckCloud,
 ) -> None:
@@ -564,6 +601,15 @@ async def test_diagnostics_redact_serial_and_authentication(
         (
             "regenerate",
             "/api/devices/test-device/regenerate",
+            "POST",
+            {},
+            [202, 200],
+            None,
+            {},
+        ),
+        (
+            "activate_boost_mode",
+            "/api/devices/test-device/activate-boost-mode",
             "POST",
             {},
             [202, 200],

@@ -43,6 +43,7 @@ class Coordinator:
 
     service_change_settings: None = None
     service_regenerate: None = None
+    service_activate_boost_mode: None = None
     service_get_device_salt_measurements: None = None
     service_get_device_water_measurements: None = None
 
@@ -177,7 +178,7 @@ class SetupRollbackTests(IsolatedAsyncioTestCase):
         """Unload the coordinator without removing domain services."""
         self.assertTrue(await integration.async_setup(self.hass, {}))
         self.assertTrue(await self.setup_entry())
-        self.assertEqual(len(self.services), 4)
+        self.assertEqual(len(self.services), 5)
         self.coordinator.disconnect.assert_not_called()
         self.assertTrue(await integration.async_unload_entry(self.hass, self.entry))
         self.assert_clean()

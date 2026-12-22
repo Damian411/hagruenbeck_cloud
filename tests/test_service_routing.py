@@ -20,6 +20,7 @@ from homeassistant.exceptions import ServiceValidationError
 ACTIONS = (
     "change_settings",
     "regenerate",
+    "activate_boost_mode",
     "get_device_water_measurements",
     "get_device_salt_measurements",
 )
@@ -37,6 +38,7 @@ def make_coordinator(entry: Mock, device_id: str, value: int) -> Mock:
         last_update_success=True,
         api=Mock(
             regenerate=AsyncMock(),
+            activate_boost_mode=AsyncMock(),
             update_device_infos_parameters=AsyncMock(return_value=device),
             get_device_water_measurements=AsyncMock(return_value=device),
             get_device_salt_measurements=AsyncMock(return_value=device),
@@ -47,6 +49,7 @@ def make_coordinator(entry: Mock, device_id: str, value: int) -> Mock:
     for method in (
         "service_change_settings",
         "service_regenerate",
+        "service_activate_boost_mode",
         "service_get_device_water_measurements",
         "service_get_device_salt_measurements",
         "update_device_infos_parameters",
@@ -129,7 +132,7 @@ async def call_action(routing: SimpleNamespace, name: str, target: dict) -> dict
 async def test_two_device_routing(
     routing: SimpleNamespace, name: str, target: str | list[str]
 ) -> None:
-    """Route all four actions exclusively to the explicitly selected device."""
+    """Route all five actions exclusively to the explicitly selected device."""
     assert await integration.async_setup(routing.hass, {})
     result = await call_action(routing, name, {"device_id": target})
     target_id = target if isinstance(target, str) else target[0]
@@ -142,8 +145,8 @@ async def test_two_device_routing(
             {"buzzer": False}
         )
         assert result is None
-    elif name == "regenerate":
-        selected.api.regenerate.assert_awaited_once_with()
+    elif name in {"regenerate", "activate_boost_mode"}:
+        getattr(selected.api, name).assert_awaited_once_with()
         assert result is None
     else:
         getattr(selected.api, name).assert_awaited_once_with()

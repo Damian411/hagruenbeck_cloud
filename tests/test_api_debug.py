@@ -51,6 +51,7 @@ def _http_log(path: str, payload: object) -> None:
         ("/api/devices/secret-device/realtime/refresh", "/realtime/refresh"),
         ("/api/devices/secret-device/realtime/leave", "/realtime/leave"),
         ("/api/devices/secret-device/regenerate", "/regenerate"),
+        ("/api/devices/secret-device/activate-boost-mode", "/activate-boost-mode"),
     ],
 )
 def test_device_response_fields(
@@ -102,6 +103,7 @@ def test_device_response_fields(
         ("/realtime/refresh", "/realtime/refresh"),
         ("/realtime/leave", "/realtime/leave"),
         ("/regenerate", "/regenerate"),
+        ("/activate-boost-mode", "/activate-boost-mode"),
     ],
 )
 def test_series_prefixed_device_id(

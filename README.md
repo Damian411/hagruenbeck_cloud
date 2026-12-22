@@ -158,8 +158,9 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 | get_device_salt_measurements  | Returns a list with the salt measurement for each day, since startup  | `device_id`: Optional device ID                                                                                                                                                                                                                        |
 | get_device_water_measurements | Returns a list with the water measurement for each day, since startup | `device_id`: Optional device ID                                                                                                                                                                                                                        |
 | regenerate                    | Starts a manual regeneration                                          | `device_id`: Optional device ID                                                                                                                                                                                                                        |
+| activate_boost_mode           | Activates boost mode on softliQ:SE and ME devices                      | `device_id`: Optional device ID |
 
-All four services accept an optional Home Assistant device registry ID
+All five services accept an optional Home Assistant device registry ID
 (`device_id`, not the serial number or cloud ID). Select the Grünbeck device
 in the action editor or pass its ID under `data` in YAML. For example:
 
@@ -168,6 +169,9 @@ action: gruenbeck_cloud.regenerate
 data:
   device_id: "<Home Assistant device registry ID>"
 ```
+
+The boost action sends one explicit cloud command without starting a poll.
+Support for SE and ME is based on the app; the physical effect requires device validation.
 
 With exactly one configured Grünbeck entry, omitting `device_id` remains
 supported. If multiple entries are configured (even if some are disabled,

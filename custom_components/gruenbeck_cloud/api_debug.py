@@ -39,6 +39,7 @@ _ENDPOINTS = {
     "realtime/leave": "/realtime/leave",
     "realtime/off": "/realtime/off",
     "regenerate": "/regenerate",
+    "activate-boost-mode": "/activate-boost-mode",
 }
 # Match normalized keys (case and punctuation independent). Protect known
 # Grünbeck-specific identifiers and contact/URL parameters as well as common PII.
