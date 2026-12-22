@@ -1,4 +1,4 @@
-"""Manual HTTP realtime diagnostics for Grünbeck softliQ:SE devices."""
+"""Manual HTTP diagnostics for Grünbeck devices."""
 from __future__ import annotations
 
 import asyncio
@@ -62,21 +62,21 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     add_entities: AddEntitiesCallback,
 ) -> None:
-    """Expose independent HTTP commands on the investigated SE series."""
+    """Expose independent manual diagnostic commands for all configured devices."""
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
-    if coordinator.data.is_softliq_se():
-        _remove_legacy_debug_settings(
-            er.async_get(hass), config_entry.entry_id, coordinator.data.serial_number
-        )
-        add_entities(
-            [
-                GruenbeckCloudRealtimeButton(coordinator, "enter"),
-                GruenbeckCloudRealtimeButton(coordinator, "refresh"),
-                GruenbeckCloudRealtimeButton(coordinator, "update"),
-                GruenbeckCloudRealtimeOffButton(coordinator),
-                GruenbeckCloudRealtimeButton(coordinator, "leave"),
-            ]
-        )
+    _remove_legacy_debug_settings(
+        er.async_get(hass), config_entry.entry_id, coordinator.data.serial_number
+    )
+    add_entities(
+        [
+            GruenbeckCloudRealtimeButton(coordinator, "enter"),
+            GruenbeckCloudRealtimeButton(coordinator, "refresh"),
+            GruenbeckCloudRealtimeButton(coordinator, "update"),
+            GruenbeckCloudRealtimeOffButton(coordinator),
+            GruenbeckCloudRealtimeButton(coordinator, "leave"),
+            GruenbeckCloudHistoryValuesButton(coordinator),
+        ]
+    )
 
 
 class GruenbeckCloudRealtimeButton(GruenbeckCloudEntity, ButtonEntity):
@@ -141,3 +141,38 @@ class GruenbeckCloudRealtimeOffButton(GruenbeckCloudRealtimeButton):
     def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
         """Use the original off command and entity registry identity."""
         super().__init__(coordinator, "off")
+
+
+class GruenbeckCloudHistoryValuesButton(GruenbeckCloudEntity, ButtonEntity):
+    """Read the combined history without triggering a coordinator update."""
+
+    _attr_entity_registry_enabled_default = False
+    _attr_translation_key = "history_values"
+    _attr_icon = "mdi:chart-timeline"
+
+    def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
+        """Associate the diagnostic button with any configured device."""
+        super().__init__(coordinator=coordinator)
+        self._attr_unique_id = f"{coordinator.data.serial_number}_history_values"
+
+    async def async_press(self) -> None:
+        """Issue only the selected read, using the existing sanitized API log."""
+        _LOGGER.debug("Manual HTTP history-values request started")
+        try:
+            async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                await self.coordinator.api.get_device_history_values()
+        except (
+            ClientError,
+            ApiError,
+            TimeoutError,
+            ValidationError,
+            ValueError,
+            TypeError,
+        ) as err:
+            _LOGGER.warning(
+                "Manual HTTP history-values request failed: %s", type(err).__name__
+            )
+            raise HomeAssistantError(
+                "Could not read history-values. See the integration log."
+            ) from None
+        _LOGGER.debug("Manual HTTP history-values request succeeded")

@@ -35,7 +35,7 @@ async def test_manual_realtime_button_setup(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Register five independent buttons for SE, in both communication modes."""
+    """Register all six manual diagnostic buttons for every device series."""
     device = Device(
         type=121,
         has_error=False,
@@ -51,6 +51,7 @@ async def test_manual_realtime_button_setup(
         read_manual_update=AsyncMock(),
         realtime_off=AsyncMock(),
         leave_sd=AsyncMock(),
+        get_device_history_values=AsyncMock(),
     )
     coordinator = Mock(data=device, http_only=http_only, api=api)
     entry = Mock(entry_id="entry")
@@ -63,16 +64,23 @@ async def test_manual_realtime_button_setup(
     caplog.set_level(level, logger=button.__package__)
     assert Platform.BUTTON in integration.PLATFORMS
     await button.async_setup_entry(hass, entry, add)
-    if not device.is_softliq_se():
-        add.assert_not_called()
-        get_registry.assert_not_called()
-        return
     add.assert_called_once()
+    entities = add.call_args.args[0]
+    assert len(entities) == 6
+    assert api.mock_calls == []
+    history = entities.pop()
+    assert history.translation_key == "history_values"
+    assert history.unique_id == "test-serial_history_values"
+    assert not history.entity_registry_enabled_default
+    await history.async_press()
+    assert api.mock_calls == [call.get_device_history_values()]
+    coordinator.async_request_refresh.assert_not_called()
+    coordinator.async_set_updated_data.assert_not_called()
+    api.reset_mock()
+    get_registry.assert_called_once_with(hass)
     entry.async_on_unload.assert_not_called()
     hass.bus.async_listen.assert_not_called()
     assert registry.async_get_entity_id.call_count == 5
-    entities = add.call_args.args[0]
-    assert len(entities) == 5
     assert api.mock_calls == []
     commands = {
         "enter": call.enter_sd(),
@@ -296,7 +304,6 @@ async def test_legacy_debug_settings_removed_on_setup(
     }
     registry = _mock_registry(entries)
     coordinator = Mock(data=Mock(serial_number="serial"), api=Mock())
-    coordinator.data.is_softliq_se.return_value = True
     entry = Mock(entry_id="entry")
     hass = Mock(data={DOMAIN: {"entry": coordinator}})
     add = Mock()
@@ -348,3 +355,35 @@ def test_preserve_existing_disables(reason: er.RegistryEntryDisabler) -> None:
     assert entry.hidden_by == er.RegistryEntryHider.USER
     registry.async_update_entity.assert_not_called()
     registry.async_update_entity_options.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_history_values_button_failure(caplog: pytest.LogCaptureFixture) -> None:
+    """Report a sanitized failure without retries or additional device commands."""
+    api = Mock(
+        get_device_history_values=AsyncMock(side_effect=ResponseStatusError("secret"))
+    )
+    coordinator = Mock(data=Mock(serial_number="serial"), api=api)
+    entity = button.GruenbeckCloudHistoryValuesButton(coordinator)
+    with caplog.at_level(logging.DEBUG, logger=button.__package__):
+        with pytest.raises(HomeAssistantError, match="Could not read history-values"):
+            await entity.async_press()
+    assert api.mock_calls == [call.get_device_history_values()]
+    assert "history-values request failed" in caplog.text
+    assert "secret" not in caplog.text
+    coordinator.async_request_refresh.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("resource", "name"),
+    [
+        ("strings.json", "Get history values"),
+        ("translations/en.json", "Get history values"),
+        ("translations/de.json", "Verbrauchshistorie abrufen"),
+    ],
+)
+def test_history_values_button_translation(resource: str, name: str) -> None:
+    """Use the next phase label in each translation."""
+    root = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud"
+    data = json.loads((root / resource).read_text(encoding="utf-8"))
+    assert data["entity"]["button"]["history_values"]["name"] == f"P6 – {name}"

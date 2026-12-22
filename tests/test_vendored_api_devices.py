@@ -593,3 +593,32 @@ async def test_device_http_contract(
     if payload is not None:
         headers["Content-Type"] = "application/json"
     assert args["headers"] == headers
+
+
+@pytest.mark.asyncio
+async def test_history_values_diagnostic_read(
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read exactly one endpoint without changing the existing device model."""
+    device = _device()
+    await client.set_device(device, init=False)
+    before = deepcopy(device)
+    payload = {"values": {"days": {"2026-12-22": {"waterUsage": 42}}}}
+    request = AsyncMock(return_value=payload)
+    monkeypatch.setattr(client, "_http_request", request)
+    assert await client.get_device_history_values() is payload
+    request.assert_awaited_once()
+    assert request.await_args is not None
+    assert request.await_args.kwargs["url"].path == (
+        "/api/devices/test-device/measurements/history-values"
+    )
+    assert request.await_args.kwargs["method"] == "GET"
+    assert client.device is device
+    assert device == before
+
+
+@pytest.mark.asyncio
+async def test_history_values_requires_selected_device(client: PyGruenbeckCloud) -> None:
+    """Do not perform device discovery or a request when no device is selected."""
+    with pytest.raises(ClientStateError):
+        await client.get_device_history_values()

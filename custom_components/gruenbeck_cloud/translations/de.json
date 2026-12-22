@@ -120,6 +120,9 @@
       },
       "realtime_leave": {
         "name": "P5 – Realtime Leave senden"
+      },
+      "history_values": {
+        "name": "P6 – Verbrauchshistorie abrufen"
       }
     },
     "select": {
