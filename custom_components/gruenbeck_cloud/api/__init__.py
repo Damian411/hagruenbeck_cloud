@@ -1,6 +1,5 @@
-"""pygruenbeck_cloud is a Python library to communicate with the Gruenbeck cloud."""
+"""Internal API client for the Gruenbeck Cloud integration."""
 
-# flake8: noqa
 from .pygruenbeck_cloud import PyGruenbeckCloud
 
 __version__ = "1.3.3"  # pragma: no cover

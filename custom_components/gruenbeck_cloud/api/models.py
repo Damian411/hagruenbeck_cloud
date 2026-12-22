@@ -1096,16 +1096,6 @@ class DeviceRealtimeInfo:
         default=None,
         metadata=json_config(field_name="mendreg2"),
     )
-    # # [%]?
-    # percentage: int | None = field(
-    #     default=None,
-    #     metadata=json_config(field_name="mregpercent1"),
-    # )
-    # # 2 [%]?
-    # percentage_2: int | None = field(
-    #     default=None,
-    #     metadata=json_config(field_name="mregpercent2"),
-    # )
     # Regeneration flow rate Exchanger 1 [l/h] - int?
     regeneration_flow_rate_exchanger: int | None = field(
         default=None,
@@ -1191,7 +1181,6 @@ class Device:
                 value.strftime("%Y-%m-%d") if value is not None else None
             ),
             decoder=lambda value: datetime.datetime.strptime(value, "%Y-%m-%d").date(),
-            # mm_field=mm_fields.DateTime(format="%Y-%m-%d"),
         ),
     )
     _startup_raw_se: datetime.date | None = field(
@@ -1202,7 +1191,6 @@ class Device:
                 value.strftime("%Y.%m.%d") if value is not None else None
             ),
             decoder=lambda value: datetime.datetime.strptime(value, "%Y.%m.%d").date(),
-            # mm_field=mm_fields.DateTime(format="%Y-%m-%d"),
         ),
     )
 
@@ -1263,7 +1251,6 @@ class Device:
                 value.strftime("%Y-%m-%d") if value is not None else None
             ),
             decoder=lambda value: datetime.datetime.strptime(value, "%Y-%m-%d").date(),
-            # mm_field=mm_fields.DateTime(format="%Y-%m-%d"),
         ),
     )
     errors: list[DeviceError] | None = field(
