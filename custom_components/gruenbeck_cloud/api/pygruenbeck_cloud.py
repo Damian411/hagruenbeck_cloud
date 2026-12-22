@@ -15,7 +15,7 @@ import random
 import re
 import socket
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 import aiohttp
 from aiohttp import (
@@ -453,31 +453,32 @@ class PyGruenbeckCloud:
 
     async def get_device_salt_measurements(self) -> Device:
         """Retrieve salt measurements for device."""
-        if self.device is None:
-            raise ClientStateError("You need to select a device first")
-
-        data = await self._get_device_infos_request(
-            self.device, API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS
-        )
-        if not isinstance(data, list):
-            raise ResponseError("Incorrect response for get_device_salt_measurements")
-
-        self.device.salt = DailyUsageEntry.schema().load(data, many=True)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
-
-        return self.device
+        return await self._get_daily_measurements("salt")
 
     async def get_device_water_measurements(self) -> Device:
         """Retrieve water measurements for device."""
+        return await self._get_daily_measurements("water")
+
+    async def _get_daily_measurements(self, kind: Literal["salt", "water"]) -> Device:
+        """Fetch, decode and replace only the requested daily history."""
         if self.device is None:
             raise ClientStateError("You need to select a device first")
 
-        data = await self._get_device_infos_request(
-            self.device, API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
+        endpoint = (
+            API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS
+            if kind == "salt"
+            else API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS
         )
+        data = await self._get_device_infos_request(self.device, endpoint)
         if not isinstance(data, list):
-            raise ResponseError("Incorrect response for get_device_water_measurements")
+            raise ResponseError(f"Incorrect response for get_device_{kind}_measurements")
 
-        self.device.water = DailyUsageEntry.schema().load(data, many=True)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+        schema = DailyUsageEntry.schema()  # type: ignore[attr-defined]  # pylint: disable=no-member
+        entries = schema.load(data, many=True)
+        if kind == "salt":
+            self.device.salt = entries
+        else:
+            self.device.water = entries
 
         return self.device
 

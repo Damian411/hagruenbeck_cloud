@@ -1,6 +1,5 @@
-# Keep the initial upstream copy reviewable without reformatting its sources.
-# Integration code and the new regression tests remain fully checked.
-exclude: ^custom_components/gruenbeck_cloud/api/(__init__|const|exceptions|models|pygruenbeck_cloud)\.py$
+# Temporary exemptions for the remaining API model and client cleanup.
+exclude: ^custom_components/gruenbeck_cloud/api/(models|pygruenbeck_cloud)\.py$
 
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit

@@ -5,6 +5,7 @@ from datetime import date, time
 import json
 from unittest.mock import AsyncMock
 
+from marshmallow import ValidationError
 import pytest
 from yarl import URL
 
@@ -23,7 +24,11 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     ParameterWriteError,
     ResponseError,
 )
-from custom_components.gruenbeck_cloud.api.models import Device, DeviceParameters
+from custom_components.gruenbeck_cloud.api.models import (
+    DailyUsageEntry,
+    Device,
+    DeviceParameters,
+)
 from custom_components.gruenbeck_cloud.api_debug import diagnostic_record
 
 
@@ -372,14 +377,21 @@ async def test_parameter_write_rejected(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["water", "salt"])
+@pytest.mark.parametrize("empty", [False, True])
 async def test_history_decoding(
-    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, kind: str
+    client: PyGruenbeckCloud, monkeypatch: pytest.MonkeyPatch, kind: str, empty: bool
 ) -> None:
-    """Preserve zero measurements and gaps in the cloud history."""
+    """Replace only the selected history, preserving zero values and gaps."""
     device = _device()
+    original_water = [DailyUsageEntry(value=11, date=date(2025, 12, 31))]
+    original_salt = [DailyUsageEntry(value=22, date=date(2025, 12, 31))]
+    device.water = original_water
+    device.salt = original_salt
     await client.set_device(device, init=False)
     request = AsyncMock(
-        return_value=[
+        return_value=[]
+        if empty
+        else [
             {"date": "2026-01-01", "value": 0},
             {"date": "2026-01-03", "value": 42},
         ]
@@ -388,14 +400,50 @@ async def test_history_decoding(
     assert await getattr(client, f"get_device_{kind}_measurements")() is device
     entries = device.water if kind == "water" else device.salt
     assert entries is not None
-    assert [(entry.date, entry.value) for entry in entries] == [
-        (date(2026, 1, 1), 0),
-        (date(2026, 1, 3), 42),
-    ]
+    expected = [] if empty else [(date(2026, 1, 1), 0), (date(2026, 1, 3), 42)]
+    assert [(entry.date, entry.value) for entry in entries] == expected
+    if kind == "water":
+        assert device.salt is original_salt
+    else:
+        assert device.water is original_water
     request.assert_awaited_once()
     assert request.await_args is not None
     path = request.await_args.kwargs["url"].path
     assert path == f"/api/devices/test-device/measurements/{kind}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["water", "salt"])
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ({}, ResponseError),
+        ([{"date": "invalid-date", "value": 42}], ValidationError),
+    ],
+)
+async def test_history_failure_preserves_cached_values(
+    client: PyGruenbeckCloud,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    body: object,
+    error: type[Exception],
+) -> None:
+    """Retain both cached histories when a single request cannot be decoded."""
+    device = _device()
+    original_water = [DailyUsageEntry(value=11, date=date(2025, 12, 31))]
+    original_salt = [DailyUsageEntry(value=22, date=date(2025, 12, 31))]
+    device.water = original_water
+    device.salt = original_salt
+    await client.set_device(device, init=False)
+    request = AsyncMock(return_value=body)
+    monkeypatch.setattr(client, "_http_request", request)
+
+    with pytest.raises(error):
+        await getattr(client, f"get_device_{kind}_measurements")()
+
+    assert device.water is original_water
+    assert device.salt is original_salt
+    request.assert_awaited_once()
 
 
 @pytest.mark.asyncio
