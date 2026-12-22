@@ -590,6 +590,14 @@ class GruenbeckCloudSensorEntity(GruenbeckCloudEntity, SensorEntity):
         """Do not report cached readings as newly received measurements."""
         available = self.available
         device = self.coordinator.data
+        if self.coordinator.parameter_update_previous_data is not None:
+            if self._parameter_update_is_unchanged(
+                self.entity_description.value_fn, self.entity_description.extra_attr_fn
+            ):
+                return
+            self._last_reported_available = available
+            super()._handle_coordinator_update()
+            return
         if (
             available
             and self._last_reported_available

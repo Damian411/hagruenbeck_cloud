@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-import logging
 
 from homeassistant import config_entries
 from homeassistant.components.number import (
@@ -28,8 +27,6 @@ from .api.models import Device
 from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_L_IMP, UNIT_OF_M3_X_DH, UNIT_OF_MA_MIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
-
-_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -554,12 +551,6 @@ class GruenbeckCloudNumberEntity(GruenbeckCloudEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Set new value."""
-        new_value = self.entity_description.update_fn(self.coordinator.data, value)
-        if new_value is None:
-            _LOGGER.warning(
-                "Entity %s can currently not be updated through the integration",
-                self.entity_id,
-            )
-            return
-        await self.coordinator.update_device_infos_parameters(new_value)
-        self.async_write_ha_state()
+        await self._async_write_parameters(
+            self.entity_description.update_fn(self.coordinator.data, value)
+        )

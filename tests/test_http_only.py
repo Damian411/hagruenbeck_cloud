@@ -226,7 +226,7 @@ async def test_poll_paths(
     monkeypatch.setattr(realtime, "sleep", wait)
     api.attach_mock(wait, "wait")
     monkeypatch.setattr(cloud, "monotonic", lambda: 100.0)
-    result = await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    result = await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert result is device
     api.get_device_infos_parameters.assert_awaited_once()
     coordinator._refresh_measurement_history.assert_awaited_once()
@@ -326,21 +326,21 @@ async def test_history_schedule_and_no_websocket(
     local_now = Mock(return_value=datetime(2026, 12, 10, 23, 0, tzinfo=UTC))
     monkeypatch.setattr(cloud, "monotonic", clock)
     monkeypatch.setattr(cloud.dt_util, "now", local_now)
-    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     clock.return_value = 1000.0
-    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert api.get_device_infos.await_count == 2
     assert api.read_http_update.await_count == 2
     api.get_device_infos_parameters.assert_awaited_once()
     api.get_device_water_measurements.assert_awaited_once()
     api.get_device_salt_measurements.assert_awaited_once()
     clock.return_value = 3700.0
-    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
     assert api.get_device_water_measurements.await_count == 2
     clock.return_value = 4600.0
     local_now.return_value = datetime(2026, 12, 11, 0, 15, tzinfo=UTC)
-    await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+    await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
     assert api.get_device_water_measurements.await_count == 3
     assert api.get_device_salt_measurements.await_count == 3

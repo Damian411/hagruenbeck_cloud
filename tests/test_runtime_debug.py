@@ -159,7 +159,7 @@ async def test_poll_plan_does_not_change_api_calls(
         _refresh_measurement_history=AsyncMock(),
     )
     with caplog.at_level(debug_level, logger=runtime_debug.__name__):
-        result = await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        result = await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert result is device
     api.get_device_infos.assert_awaited_once()
     api.get_device_infos_parameters.assert_awaited_once()

@@ -189,7 +189,9 @@ def test_missing_detail_does_not_report(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Do not report cached details as newly observed, even across repeated polls."""
-    coordinator = Mock(data=device, last_update_success=True)
+    coordinator = Mock(
+        data=device, last_update_success=True, parameter_update_previous_data=None
+    )
     description = next(desc for desc in SENSORS if desc.key == name)
     entity = GruenbeckCloudSensorEntity(coordinator, description)
     write = Mock()
