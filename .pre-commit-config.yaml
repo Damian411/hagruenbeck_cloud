@@ -1,6 +1,3 @@
-# Temporary exemptions for the remaining API model and client cleanup.
-exclude: ^custom_components/gruenbeck_cloud/api/(models|pygruenbeck_cloud)\.py$
-
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.1.8

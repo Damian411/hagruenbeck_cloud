@@ -1,4 +1,4 @@
-"""pygruenbeck_cloud is a Python library to communicate with the Grünbeck Cloud based Water softeners."""  # noqa: E501
+"""pygruenbeck_cloud is a Python library to communicate with the Grünbeck Cloud based Water softeners."""
 
 from __future__ import annotations
 
@@ -303,7 +303,9 @@ class PyGruenbeckCloud:
             start = response.index("code%3d") + 7
             end = response.index(">here") - 1
         except ValueError:
-            raise ResponseError("Missing authorization code in login response") from None
+            raise ResponseError(
+                "Missing authorization code in login response"
+            ) from None
         return response[start:end]
 
     async def _login_step4(
@@ -385,7 +387,7 @@ class PyGruenbeckCloud:
             if not isinstance(series, str):
                 continue
             if series.strip().lower().replace(":", ".") in supported_series:
-                devices.append(Device.from_dict(device))  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+                devices.append(Device.from_dict(device))  # type: ignore[attr-defined]
 
         return devices
 
@@ -471,9 +473,11 @@ class PyGruenbeckCloud:
         )
         data = await self._get_device_infos_request(self.device, endpoint)
         if not isinstance(data, list):
-            raise ResponseError(f"Incorrect response for get_device_{kind}_measurements")
+            raise ResponseError(
+                f"Incorrect response for get_device_{kind}_measurements"
+            )
 
-        schema = DailyUsageEntry.schema()  # type: ignore[attr-defined]  # pylint: disable=no-member
+        schema = DailyUsageEntry.schema()  # type: ignore[attr-defined]
         entries = schema.load(data, many=True)
         if kind == "salt":
             self.device.salt = entries
@@ -572,8 +576,8 @@ class PyGruenbeckCloud:
         # Update current device parameters
         self.device.update_from_parameters(response, partial=True)
         self._reported_parameter_keys = (
-            (self._reported_parameter_keys or frozenset()) | frozenset(response)
-        )
+            self._reported_parameter_keys or frozenset()
+        ) | frozenset(response)
 
         return self.device
 
@@ -635,12 +639,12 @@ class PyGruenbeckCloud:
         # Refresh can return an empty string, an empty object, or device data.
         if isinstance(response, dict):
             self.device.update_from_http_response(data=response)
-            return (
-                response.get("id", device.id) in (device.id, device.serial_number)
-                and any(
-                    key not in {"id", "isncu", "type", "iothub-enqueuedtime"}
-                    for key in response
-                )
+            return response.get("id", device.id) in (
+                device.id,
+                device.serial_number,
+            ) and any(
+                key not in {"id", "isncu", "type", "iothub-enqueuedtime"}
+                for key in response
             )
         return False
 
@@ -905,7 +909,7 @@ class PyGruenbeckCloud:
             raise ResponseError("Incorrect cloud response")
 
         try:
-            return response["connectionId"]  # type: ignore[no-any-return]
+            return response["connectionId"]
         except KeyError:
             raise ResponseError("Incomplete WebSocket connection response") from None
 
@@ -939,7 +943,9 @@ class PyGruenbeckCloud:
                 await self.login()
 
             token = self._auth_token
-            if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(token):
+            if not isinstance(token, GruenbeckAuthToken) or not self._usable_token(
+                token
+            ):
                 raise ResponseError("Unusable access token")
             return token.access_token
 

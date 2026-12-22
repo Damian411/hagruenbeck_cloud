@@ -25,7 +25,6 @@ from .exceptions import ResponseError
 from .history import HistoryValues
 from .measurements import ExtraMeasurements, capture_refresh_fields, numeric_realtime
 
-
 _Model = TypeVar("_Model")
 
 
@@ -34,7 +33,9 @@ def _update_fields(model: type) -> tuple[dict[str, str], tuple[str, ...]]:
     """Resolve the existing decoder's aliases and required constructor fields."""
     aliases = {}
     required = []
-    default_case = (getattr(model, "dataclass_json_config", None) or {}).get("letter_case")
+    default_case = (getattr(model, "dataclass_json_config", None) or {}).get(
+        "letter_case"
+    )
     for item in fields(cast(Any, model)):
         if not item.init:
             continue
@@ -60,7 +61,9 @@ def _merge_model(model: type[_Model], current: _Model, data: dict) -> _Model:
     # Untouched nested objects are shared read-only; updates replace them.
     return cast(
         _Model,
-        replace(cast(Any, current), **{name: getattr(decoded, name) for name in changes}),
+        replace(
+            cast(Any, current), **{name: getattr(decoded, name) for name in changes}
+        ),
     )
 
 
@@ -139,7 +142,9 @@ class DeviceParameters:
         default=None,
         metadata=json_config(
             field_name="pbuzzfrom",
-            encoder=lambda value: value.strftime("%H:%M") if value is not None else None,
+            encoder=lambda value: value.strftime("%H:%M")
+            if value is not None
+            else None,
             decoder=lambda value: (
                 datetime.datetime.strptime(value, "%H:%M").time()
                 if value is not None and value != "--:--"
@@ -152,7 +157,9 @@ class DeviceParameters:
         default=None,
         metadata=json_config(
             field_name="pbuzzto",
-            encoder=lambda value: value.strftime("%H:%M") if value is not None else None,
+            encoder=lambda value: value.strftime("%H:%M")
+            if value is not None
+            else None,
             decoder=lambda value: (
                 datetime.datetime.strptime(value, "%H:%M").time()
                 if value is not None and value != "--:--"
@@ -1257,7 +1264,7 @@ class Device:
         default=None,
         metadata=json_config(
             encoder=lambda value: value,
-            decoder=lambda value: DeviceError.schema().load(value, many=True),  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+            decoder=lambda value: DeviceError.schema().load(value, many=True),  # type: ignore[attr-defined]
         ),
     )
 
@@ -1265,14 +1272,14 @@ class Device:
         default=None,
         metadata=json_config(
             encoder=lambda value: value,
-            decoder=lambda value: DailyUsageEntry.schema().load(value, many=True),  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+            decoder=lambda value: DailyUsageEntry.schema().load(value, many=True),  # type: ignore[attr-defined]
         ),
     )
     water: list[DailyUsageEntry] | None = field(
         default=None,
         metadata=json_config(
             encoder=lambda value: value,
-            decoder=lambda value: DailyUsageEntry.schema().load(value, many=True),  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
+            decoder=lambda value: DailyUsageEntry.schema().load(value, many=True),  # type: ignore[attr-defined]
         ),
     )
 
@@ -1338,7 +1345,9 @@ class Device:
         updated = _merge_model(Device, self, data)
         if updated is self:
             updated = replace(self)
-        updated.additional_measurements = self.additional_measurements.with_details(data)
+        updated.additional_measurements = self.additional_measurements.with_details(
+            data
+        )
         updated.history_values = self.history_values
         return updated
 
