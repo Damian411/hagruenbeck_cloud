@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-import logging
 
 from homeassistant import config_entries
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
@@ -23,8 +22,6 @@ from .api.models import Device
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
-
-_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -247,7 +244,6 @@ class GruenbeckCloudSelectEntity(GruenbeckCloudEntity, SelectEntity):
         """Update the current selected option."""
         if option not in self.options:
             raise ServiceValidationError("Unsupported device parameter option")
-        await self.coordinator.update_device_infos_parameters(
+        await self._async_write_parameters(
             self.entity_description.update_fn(self.coordinator.data, option)
         )
-        self.async_write_ha_state()

@@ -1,5 +1,6 @@
 """Regression tests for device-specific integration service routing."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import date
 from functools import partial
@@ -30,6 +31,7 @@ def make_coordinator(entry: Mock, device_id: str, value: int) -> Mock:
     device = Mock(id=device_id, water=[sample], salt=[sample])
     coordinator = Mock(
         spec=GruenbeckCloudCoordinator,
+        _device_update_lock=asyncio.Lock(),
         config_entry=entry,
         data=device,
         last_update_success=True,

@@ -100,7 +100,7 @@ async def test_initial_and_scheduled_poll(
         [{"date": "2025-12-31", "value": 45}],
         {"id": "test-device", "name": "Updated details"},
     ]
-    poll = partial(cloud.GruenbeckCloudCoordinator._async_update_data, coordinator)
+    poll = partial(cloud.GruenbeckCloudCoordinator._async_poll_data, coordinator)
     first = await poll()
     assert isinstance(first, Device)
     assert first is coordinator.api.device
@@ -177,7 +177,7 @@ async def test_initial_poll_failure(
     request = coordinator.api._http_request
     request.side_effect = responses
     coordinator.async_config_entry_first_refresh = partial(
-        cloud.GruenbeckCloudCoordinator._async_update_data, coordinator
+        cloud.GruenbeckCloudCoordinator._async_poll_data, coordinator
     )
     coordinator.disconnect = AsyncMock(
         side_effect=partial(cloud.GruenbeckCloudCoordinator.disconnect, coordinator)
@@ -221,7 +221,7 @@ async def test_initial_selection_auth_failure(coordinator: Mock) -> None:
     request = coordinator.api._http_request
     request.side_effect = [[discovery()], AuthenticationError()]
     with pytest.raises(ConfigEntryAuthFailed):
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert request_paths(request) == ["/api/devices", "/api/devices/test-device/"]
     coordinator._http_realtime_session.refresh.assert_not_awaited()
     coordinator._refresh_websocket_realtime.assert_not_awaited()
@@ -235,7 +235,7 @@ async def test_selection_without_device(
     select = AsyncMock(return_value=True)
     monkeypatch.setattr(coordinator.api, "set_device_from_id", select)
     with pytest.raises(UpdateFailed, match="Configured device details unavailable"):
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     select.assert_awaited_once_with("test-device")
     coordinator.api._http_request.assert_not_awaited()
     coordinator._http_realtime_session.refresh.assert_not_awaited()

@@ -173,7 +173,7 @@ async def test_poll_failure(
     coordinator = Mock(http_only=http_only, api=api)
     coordinator._realtime_session.reset = AsyncMock()
     with pytest.raises(expected) as exc:
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert "secret" not in str(exc.value)
     api.get_device_infos.assert_awaited_once_with()
     if http_only:
@@ -196,7 +196,7 @@ async def test_token_login_rejection_triggers_reauth(
     monkeypatch.setattr(api, "_http_request", request)
     coordinator = Mock(http_only=http_only, api=api)
     with pytest.raises(ConfigEntryAuthFailed) as exc:
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert exc.value.__suppress_context__
     assert isinstance(exc.value.__context__, AuthenticationError)
     login.assert_awaited_once_with()

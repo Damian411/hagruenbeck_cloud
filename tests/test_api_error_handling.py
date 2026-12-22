@@ -86,11 +86,11 @@ async def test_unexpected_poll_error_is_diagnosable(http_only: bool) -> None:
     )
     coordinator._realtime_session.reset = AsyncMock()
     with pytest.raises(UpdateFailed, match="RuntimeError") as exc:
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert exc.value.__suppress_context__
     assert "synthetic-private" not in str(exc.value)
     coordinator.logger.error.assert_called_once()
-    assert "_async_update_data:" in str(coordinator.logger.error.call_args)
+    assert "_async_poll_data:" in str(coordinator.logger.error.call_args)
     assert "synthetic-private" not in str(coordinator.logger.error.call_args)
     request.assert_awaited_once()
     assert coordinator._realtime_session.reset.await_count == int(not http_only)
@@ -134,7 +134,11 @@ async def test_service_errors(
 ) -> None:
     """Map expected failures without retrying commands or publishing failed writes."""
     request = AsyncMock(side_effect=failure)
-    coordinator = Mock(api=Mock(**{api_method: request}), data=Mock())
+    coordinator = Mock(
+        api=Mock(**{api_method: request}),
+        data=Mock(),
+        _device_update_lock=asyncio.Lock(),
+    )
     previous = coordinator.data
     with pytest.raises(HomeAssistantError, match=message) as exc:
         await getattr(cloud.GruenbeckCloudCoordinator, service)(coordinator, argument)
@@ -142,6 +146,7 @@ async def test_service_errors(
     assert exc.value.__suppress_context__
     request.assert_awaited_once()
     assert coordinator.data is previous
+    coordinator.async_update_listeners.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -190,7 +195,7 @@ async def test_poll_cancellation_propagates(http_only: bool) -> None:
         ),
     )
     with pytest.raises(asyncio.CancelledError):
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     coordinator.api.get_device_infos.assert_awaited_once()
 
 
@@ -208,7 +213,7 @@ async def test_initial_discovery_auth_is_not_generic_failure() -> None:
         _device_id="test-device",
     )
     with pytest.raises(ConfigEntryAuthFailed) as exc:
-        await cloud.GruenbeckCloudCoordinator._async_update_data(coordinator)
+        await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert "synthetic-private" not in str(exc.value)
     assert exc.value.__suppress_context__
     coordinator.api.set_device_from_id.assert_awaited_once_with("test-device")

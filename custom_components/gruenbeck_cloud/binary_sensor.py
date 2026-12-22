@@ -15,7 +15,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.models import Device, DeviceError
@@ -107,6 +107,15 @@ class GruenbeckCloudBinarySensorEntity(GruenbeckCloudEntity, BinarySensorEntity)
         super().__init__(coordinator=coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.data.serial_number}_{description.key}"
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Avoid reporting cached binary sensor values after a parameter write."""
+        if self._parameter_update_is_unchanged(
+            self.entity_description.value_fn, self.entity_description.extra_attr_fn
+        ):
+            return
+        super()._handle_coordinator_update()
 
     @property
     def is_on(self) -> bool | None:

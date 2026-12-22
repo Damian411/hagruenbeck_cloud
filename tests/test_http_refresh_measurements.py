@@ -580,7 +580,9 @@ def test_missing_refresh_does_not_report(
     """Only received readings (including repeated values) update reporting time."""
     today = date(2026, 12, 20)
     name = f"refresh_{key}"
-    coordinator = Mock(data=device, last_update_success=True)
+    coordinator = Mock(
+        data=device, last_update_success=True, parameter_update_previous_data=None
+    )
     description = next(desc for desc in SENSORS if desc.key == name)
     entity = GruenbeckCloudSensorEntity(coordinator, description)
     write = Mock()
@@ -632,7 +634,9 @@ def test_missing_refresh_reports_availability_transition(
     device.additional_measurements = device.additional_measurements.with_refresh_raw(
         {"maverage": 42}, sample_date=today
     ).with_refresh_raw({}, sample_date=today)
-    coordinator = Mock(data=device, last_update_success=True)
+    coordinator = Mock(
+        data=device, last_update_success=True, parameter_update_previous_data=None
+    )
     description = next(desc for desc in SENSORS if desc.key == "refresh_maverage")
     entity = GruenbeckCloudSensorEntity(coordinator, description)
     write = Mock()

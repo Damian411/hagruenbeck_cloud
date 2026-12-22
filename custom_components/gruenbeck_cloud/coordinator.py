@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import fields, replace
 from datetime import date, time, timedelta
 from functools import partial
@@ -314,6 +315,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         minutes = resolve_poll_minutes(config_entry.options.get(CONF_POLL_MINUTES))
         self._poll_interval = timedelta(minutes=minutes)
         self.api = self._create_api()
+        self._device_update_lock = asyncio.Lock()
+        self.parameter_update_previous_data: Device | None = None
         self._next_parameter_refresh = 0.0
         self._next_history_refresh = 0.0
         self._history_date: date | None = None
@@ -628,8 +631,26 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
     async def update_device_infos_parameters(self, data: dict[str, Any]) -> None:
         """Update Device parameters."""
-        with _service_api_errors():
-            self.data = await self.api.update_device_infos_parameters(data)
+        async with self._device_update_lock:
+            # The API replaces parameter submodels on a shared Device object.
+            previous = copy(self.data)
+            with _service_api_errors():
+                device = await self.api.update_device_infos_parameters(data)
+            if (
+                previous is not None
+                and previous.parameters == device.parameters
+                and previous.additional_measurements == device.additional_measurements
+            ):
+                return
+
+            self.data = device
+            self.parameter_update_previous_data = previous
+            try:
+                # A parameter write is not a full poll. Notify listeners without
+                # resetting the poll timer or changing last_update_success.
+                self.async_update_listeners()
+            finally:
+                self.parameter_update_previous_data = None
 
     async def _refresh_measurement_history(self, now: float, today: date) -> None:
         """Refresh daily history on its own schedule."""
@@ -700,6 +721,11 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         _apply_http_failure(device, self.logger)
 
     async def _async_update_data(self) -> Device:
+        """Serialize polls and parameter writes for this configured device."""
+        async with self._device_update_lock:
+            return await self._async_poll_data()
+
+    async def _async_poll_data(self) -> Device:
         """Update regularly data from API."""
         self.logger.debug(
             "Regularly updated %s data",
