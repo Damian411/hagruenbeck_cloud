@@ -44,7 +44,9 @@ LOGIN_STEP1_SETTINGS_REGEX: Final = re.compile(r"^var SETTINGS = (.+);", re.MULT
 API_SCHEME: Final = "https"
 API_HOST: Final = "prod-eu-gruenbeck-api.azurewebsites.net"
 API_VERSION: Final = "2024-05-02"
-HTTP_REQUEST_TIMEOUT: Final = 30  # Maximum seconds per HTTP request, including body reads
+HTTP_REQUEST_TIMEOUT: Final = (
+    30  # Maximum seconds per HTTP request, including body reads
+)
 API_GET_MG_INFOS_ENDPOINT: Final = ""  # Endpoint is empty for normal MG Infos
 API_GET_MG_INFOS_ENDPOINT_PARAMETERS: Final = "parameters"
 API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS: Final = "measurements/salt"
