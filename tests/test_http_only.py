@@ -1,5 +1,5 @@
 """Regression tests for HTTP polling and realtime without WebSocket."""
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
@@ -11,6 +11,7 @@ from custom_components.gruenbeck_cloud.api.exceptions import (
     ConnectionFailure,
     RequestTimeoutError,
 )
+from custom_components.gruenbeck_cloud.api.history import HistoryEntry, HistoryValues
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
@@ -279,9 +280,9 @@ async def test_http_failure_clears_previous_sample(
 async def test_history_schedule_and_no_websocket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Poll details each cycle, history hourly and on the next local date."""
+    """Use daily P11 even for a series not normally assigned HTTP + Realtime."""
     device = Device(
-        121, False, "test-device", "softliQ.SE", "test-serial", "test", False
+        121, False, "test-device", "softliQ.C", "test-serial", "test", False
     )
     api = Mock()
     api.device = device
@@ -291,6 +292,11 @@ async def test_history_schedule_and_no_websocket(
     api.read_http_update = AsyncMock(return_value={})
     api.get_device_water_measurements = AsyncMock(return_value=device)
     api.get_device_salt_measurements = AsyncMock(return_value=device)
+    api.refresh_device_history_values = AsyncMock(
+        return_value=HistoryValues(
+            days=(HistoryEntry(date(2026, 12, 9), 23, 0, 8),), months=(), years=()
+        )
+    )
     api.enter_sd = AsyncMock()
     api.refresh_sd = AsyncMock(return_value=False)
     api.realtime_off = AsyncMock()
@@ -305,6 +311,7 @@ async def test_history_schedule_and_no_websocket(
     coordinator._next_parameter_refresh = 0
     coordinator._next_history_refresh = {"water": 0.0, "salt": 0.0}
     coordinator._history_date = None
+    coordinator._history_values_fallback_date = None
     coordinator._http_realtime_session = realtime.HttpRealtimeSession(api)
     coordinator._read_http_update = lambda dev: (
         cloud.GruenbeckCloudCoordinator._read_http_update(coordinator, dev)
@@ -319,7 +326,7 @@ async def test_history_schedule_and_no_websocket(
         )
     )
     clock = Mock(return_value=100.0)
-    local_now = Mock(return_value=datetime(2026, 12, 10, 23, 0, tzinfo=UTC))
+    local_now = Mock(return_value=datetime(2026, 12, 10, 22, 45, tzinfo=UTC))
     monkeypatch.setattr(cloud, "monotonic", clock)
     monkeypatch.setattr(cloud.dt_util, "now", local_now)
     await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
@@ -328,18 +335,24 @@ async def test_history_schedule_and_no_websocket(
     assert api.get_device_infos.await_count == 2
     assert api.read_http_update.await_count == 2
     api.get_device_infos_parameters.assert_awaited_once()
-    api.get_device_water_measurements.assert_awaited_once()
-    api.get_device_salt_measurements.assert_awaited_once()
+    api.refresh_device_history_values.assert_awaited_once()
+    api.get_device_water_measurements.assert_not_awaited()
+    api.get_device_salt_measurements.assert_not_awaited()
     clock.return_value = 3700.0
+    local_now.return_value = datetime(2026, 12, 10, 23, 45, tzinfo=UTC)
     await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
-    assert api.get_device_water_measurements.await_count == 2
+    api.refresh_device_history_values.assert_awaited_once()
     clock.return_value = 4600.0
-    local_now.return_value = datetime(2026, 12, 11, 0, 15, tzinfo=UTC)
+    local_now.return_value = datetime(2026, 12, 11, 0, 0, tzinfo=UTC)
+    api.refresh_device_history_values.return_value = HistoryValues(
+        days=(HistoryEntry(date(2026, 12, 10), 23, 0, 8),), months=(), years=()
+    )
     await cloud.GruenbeckCloudCoordinator._async_poll_data(coordinator)
     assert api.get_device_infos_parameters.await_count == 2
-    assert api.get_device_water_measurements.await_count == 3
-    assert api.get_device_salt_measurements.await_count == 3
+    assert api.refresh_device_history_values.await_count == 2
+    api.get_device_water_measurements.assert_not_awaited()
+    api.get_device_salt_measurements.assert_not_awaited()
     assert coordinator.update_interval == timedelta(minutes=15)
     coordinator._refresh_websocket_realtime.assert_not_called()
     api.enter_sd.assert_not_awaited()

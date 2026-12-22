@@ -78,6 +78,7 @@ from .exceptions import (
     ResponseStatusError,
     TransportError,
 )
+from .history import HistoryValues
 from .models import DailyUsageEntry, Device, GruenbeckAuthToken
 from .parameter_writes import prepare_parameter_write
 
@@ -503,6 +504,20 @@ class PyGruenbeckCloud:
             self.device, API_GET_MG_INFOS_ENDPOINT_HISTORY_VALUES
         )
 
+    async def refresh_device_history_values(self) -> HistoryValues:
+        """Publish combined history atomically without changing realtime readings."""
+        device = self.device
+        if device is None:
+            raise ClientStateError("You need to select a device first")
+
+        history = HistoryValues.from_payload(await self.get_device_history_values())
+        water = [DailyUsageEntry(entry.water, entry.date) for entry in history.days]
+        salt = [DailyUsageEntry(entry.salt, entry.date) for entry in history.days]
+        device.water = water
+        device.salt = salt
+        device.history_values = history
+        return history
+
     async def _get_device_infos_request(
         self, device: Device, endpoint: str = ""
     ) -> Any:
@@ -717,7 +732,7 @@ class PyGruenbeckCloud:
                     )
                     self.logger.error(error)
 
-                    raise ResponseStatusError(error)
+                    raise ResponseStatusError(error, status=resp.status)
 
                 if use_cookies:
                     session.cookie_jar.update_cookies(resp.cookies)

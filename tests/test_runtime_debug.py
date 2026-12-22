@@ -197,6 +197,7 @@ async def test_history_request_diagnostics(
     )
     coordinator = Mock(
         api=api,
+        http_only=False,
         _poll_interval=timedelta(minutes=15),
         _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,

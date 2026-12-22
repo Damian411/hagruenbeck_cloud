@@ -22,6 +22,7 @@ from .const import (
     PARAMETER_WATER_UNITS,
 )
 from .exceptions import ResponseError
+from .history import HistoryValues
 from .measurements import ExtraMeasurements, capture_refresh_fields, numeric_realtime
 
 
@@ -1310,6 +1311,12 @@ class Device:
         compare=False,
         metadata=json_config(exclude=lambda _: True),
     )
+    history_values: HistoryValues | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
     http_refresh_sample: dict[str, Any] | None = field(
         default=None,
         init=False,
@@ -1345,6 +1352,7 @@ class Device:
         if updated is self:
             updated = replace(self)
         updated.additional_measurements = self.additional_measurements.with_details(data)
+        updated.history_values = self.history_values
         return updated
 
     def update_from_parameters(self, data: dict[str, Any], *, partial: bool) -> None:

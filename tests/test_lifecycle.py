@@ -214,6 +214,7 @@ async def test_history_failure(failed: str) -> None:
     getattr(api, f"get_device_{failed}_measurements").side_effect = TimeoutError
     coordinator = Mock(
         api=api,
+        http_only=False,
         _poll_interval=timedelta(minutes=15),
         _next_history_refresh={"water": 0.0, "salt": 0.0},
         _history_date=None,
