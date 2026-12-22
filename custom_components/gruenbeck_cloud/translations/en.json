@@ -56,20 +56,38 @@
   },
   "entity": {
     "button": {
+      "device_list": {
+        "name": "P01 – Get device list"
+      },
+      "device_info": {
+        "name": "P02 – Get device information"
+      },
+      "device_parameters": {
+        "name": "P03 – Get device parameters"
+      },
       "realtime_enter": {
-        "name": "P1 – Send realtime enter"
+        "name": "P04 – Send realtime enter"
       },
       "realtime_refresh": {
-        "name": "P2 – Send realtime refresh"
+        "name": "P05 – Send realtime refresh"
       },
       "realtime_update": {
-        "name": "P3 – Read realtime update"
+        "name": "P06 – Read realtime update"
       },
-      "realtime_off": {
-        "name": "P4 – Turn off LED ring"
+      "water_measurements": {
+        "name": "P07 – Get water history"
+      },
+      "salt_measurements": {
+        "name": "P08 – Get salt history"
       },
       "realtime_leave": {
-        "name": "P5 – Send realtime leave"
+        "name": "P09 – Send realtime leave"
+      },
+      "realtime_off": {
+        "name": "P10 – Turn off LED ring"
+      },
+      "history_values": {
+        "name": "P11 – Get history values"
       }
     },
     "binary_sensor": {

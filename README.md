@@ -319,9 +319,25 @@ If you get an error about missing statistics, it's because the entity needs to c
 
 # LED Ring
 
-For softliQ:SE devices, the optional **Turn off LED ring** button on the device page sends one bodyless `POST /realtime/off` when pressed, in either communication mode. It does not open a realtime session, request new measurements, modify device parameters or change polling. A successful response confirms the request, not the physical LED state. Manual off may also affect an active official app session. Use it for troubleshooting and avoid repeated rapid presses.
+The optional **P10 – Turn off LED ring** button on the device page sends one bodyless `POST /realtime/off` when pressed, in either communication mode. It does not open a realtime session, request new measurements, modify device parameters or change polling. A successful response confirms the request, not the physical LED state. Support outside the investigated softliQ:SE series still needs verification. Manual off may also affect an active official app session. Use it for troubleshooting and avoid repeated rapid presses.
 
-**Manual realtime diagnostics (softliQ:SE):** Four additional buttons send one existing authenticated HTTP command each: Enter (`POST /realtime/enter`), Refresh (`POST /realtime/refresh`), Update (`GET /update`) and Leave (`POST /realtime/leave`). The existing LED-off button remains unchanged in identity and sends `POST /realtime/off`. All five buttons are available in either communication mode. New entities are disabled by default regardless of the integration's log level. Enable individual buttons in the Home Assistant entity settings to use them; toggling debug logging does not change their registry settings or prevent their use. Existing entities retain their enabled or disabled status and explicit user visibility settings. Legacy integration-managed hiding and debug ownership markers are removed on setup. Home Assistant may reload the config entry after manually enabling an entity. No button starts a coordinator poll, sequences other commands, schedules cleanup or changes normal polling. The Update button records the standalone HTTP response in the existing sanitized debug log when debug logging is enabled; it intentionally does not publish or merge a sensor sample. Each press has a 10-second deadline and logs its command and result at DEBUG level. Authentication uses the existing client and will renew a token if necessary.
+**Manual HTTP diagnostics (all supported device series):** Eleven disabled-by-default buttons send an individual authenticated request without starting a coordinator poll or changing the automatic polling cadence. Enable the required buttons through the Home Assistant entity settings. Existing entity IDs, enablement and explicit user visibility settings are preserved. Legacy integration-managed hiding and debug ownership markers are removed on setup.
+
+| Button | HTTP request |
+| --- | --- |
+| P01 – Get device list | `GET /devices` |
+| P02 – Get device information | `GET /devices/{id}` |
+| P03 – Get device parameters | `GET /parameters` |
+| P04 – Send realtime enter | `POST /realtime/enter` |
+| P05 – Send realtime refresh | `POST /realtime/refresh` |
+| P06 – Read realtime update | `GET /update` |
+| P07 – Get water history | `GET /measurements/water` |
+| P08 – Get salt history | `GET /measurements/salt` |
+| P09 – Send realtime leave | `POST /realtime/leave` |
+| P10 – Turn off LED ring | `POST /realtime/off` |
+| P11 – Get history values | `GET /measurements/history-values` |
+
+The numbered labels follow the HTTP-only polling order where applicable; WebSocket polling retrieves histories before entering the realtime session. Each button has a 10-second deadline and records the result in the sanitized debug log; authenticated transport may renew an expired token. The read-only diagnostics intentionally do not publish or merge sensor data. Some endpoints or control commands may not be supported by all device series. Use P11 to investigate whether the combined history includes a current-day entry.
 
 For controlled testing, close the official app and work between scheduled polls, after any pending delayed off at +55 s has completed. Establish an LED-off baseline independently before each test. Test D: Enter, wait about 5 seconds, then Off and Leave, with no Refresh. Test E: Refresh without Enter, wait about 3 seconds, then Update; compare the logged measurements with a known device change to distinguish fresh readings from cached values, then Off and Leave. Record the LED state after every step. Automatic polling remains enabled and can interfere with a manual experiment; if it overlaps, discard that run. Avoid rapid repeated requests.
 

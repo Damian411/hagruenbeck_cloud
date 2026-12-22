@@ -37,6 +37,7 @@ from yarl import URL
 from .. import api_debug
 from .const import (
     API_GET_MG_INFOS_ENDPOINT,
+    API_GET_MG_INFOS_ENDPOINT_HISTORY_VALUES,
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
     API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS,
     API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
@@ -478,6 +479,29 @@ class PyGruenbeckCloud:
         self.device.water = DailyUsageEntry.schema().load(data, many=True)  # type: ignore[attr-defined]  # noqa: E501  # pylint: disable=no-member
 
         return self.device
+
+    async def read_device_diagnostic(self, endpoint: str) -> Any:
+        """Read a known device endpoint without changing the cached device model."""
+        if self.device is None:
+            raise ClientStateError("You need to select a device first")
+        if endpoint not in (
+            API_GET_MG_INFOS_ENDPOINT,
+            API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
+            API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+            API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS,
+        ):
+            raise ClientStateError("Unsupported diagnostic endpoint")
+
+        return await self._get_device_infos_request(self.device, endpoint)
+
+    async def get_device_history_values(self) -> Any:
+        """Read the combined history for diagnostics without changing device data."""
+        if self.device is None:
+            raise ClientStateError("You need to select a device first")
+
+        return await self._get_device_infos_request(
+            self.device, API_GET_MG_INFOS_ENDPOINT_HISTORY_VALUES
+        )
 
     async def _get_device_infos_request(
         self, device: Device, endpoint: str = ""

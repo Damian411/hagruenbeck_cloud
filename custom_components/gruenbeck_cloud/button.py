@@ -1,4 +1,4 @@
-"""Manual HTTP realtime diagnostics for Grünbeck softliQ:SE devices."""
+"""Manual HTTP diagnostics for Grünbeck devices."""
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +15,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .api.const import (
+    API_GET_MG_INFOS_ENDPOINT,
+    API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
+    API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS,
+    API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+)
 from .api.exceptions import ApiError
 from .const import DOMAIN
 from .coordinator import GruenbeckCloudCoordinator
@@ -30,6 +36,30 @@ _ICONS: dict[_RealtimeCommand, str] = {
     "update": "mdi:download",
     "off": "mdi:led-off",
     "leave": "mdi:exit-to-app",
+}
+
+
+_ReadCommand = Literal[
+    "device_list",
+    "device_info",
+    "device_parameters",
+    "water_measurements",
+    "salt_measurements",
+    "history_values",
+]
+_READ_ICONS: dict[_ReadCommand, str] = {
+    "device_list": "mdi:devices",
+    "device_info": "mdi:information-outline",
+    "device_parameters": "mdi:tune",
+    "water_measurements": "mdi:water",
+    "salt_measurements": "mdi:shaker-outline",
+    "history_values": "mdi:chart-timeline",
+}
+_READ_ENDPOINTS: dict[_ReadCommand, str] = {
+    "device_info": API_GET_MG_INFOS_ENDPOINT,
+    "device_parameters": API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
+    "water_measurements": API_GET_MG_INFOS_ENDPOINT_WATER_MEASUREMENTS,
+    "salt_measurements": API_GET_MG_INFOS_ENDPOINT_SALT_MEASUREMENTS,
 }
 
 
@@ -62,21 +92,26 @@ async def async_setup_entry(
     config_entry: ConfigEntry,
     add_entities: AddEntitiesCallback,
 ) -> None:
-    """Expose independent HTTP commands on the investigated SE series."""
+    """Expose independent manual diagnostic commands for all configured devices."""
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
-    if coordinator.data.is_softliq_se():
-        _remove_legacy_debug_settings(
-            er.async_get(hass), config_entry.entry_id, coordinator.data.serial_number
-        )
-        add_entities(
-            [
-                GruenbeckCloudRealtimeButton(coordinator, "enter"),
-                GruenbeckCloudRealtimeButton(coordinator, "refresh"),
-                GruenbeckCloudRealtimeButton(coordinator, "update"),
-                GruenbeckCloudRealtimeOffButton(coordinator),
-                GruenbeckCloudRealtimeButton(coordinator, "leave"),
-            ]
-        )
+    _remove_legacy_debug_settings(
+        er.async_get(hass), config_entry.entry_id, coordinator.data.serial_number
+    )
+    add_entities(
+        [
+            GruenbeckCloudReadButton(coordinator, "device_list"),
+            GruenbeckCloudReadButton(coordinator, "device_info"),
+            GruenbeckCloudReadButton(coordinator, "device_parameters"),
+            GruenbeckCloudRealtimeButton(coordinator, "enter"),
+            GruenbeckCloudRealtimeButton(coordinator, "refresh"),
+            GruenbeckCloudRealtimeButton(coordinator, "update"),
+            GruenbeckCloudReadButton(coordinator, "water_measurements"),
+            GruenbeckCloudReadButton(coordinator, "salt_measurements"),
+            GruenbeckCloudRealtimeButton(coordinator, "leave"),
+            GruenbeckCloudRealtimeOffButton(coordinator),
+            GruenbeckCloudHistoryValuesButton(coordinator),
+        ]
+    )
 
 
 class GruenbeckCloudRealtimeButton(GruenbeckCloudEntity, ButtonEntity):
@@ -141,3 +176,60 @@ class GruenbeckCloudRealtimeOffButton(GruenbeckCloudRealtimeButton):
     def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
         """Use the original off command and entity registry identity."""
         super().__init__(coordinator, "off")
+
+
+class GruenbeckCloudReadButton(GruenbeckCloudEntity, ButtonEntity):
+    """Read one diagnostic endpoint without triggering a coordinator update."""
+
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(
+        self, coordinator: GruenbeckCloudCoordinator, command: _ReadCommand
+    ) -> None:
+        """Associate a read command with a configured device."""
+        super().__init__(coordinator=coordinator)
+        self._command = command
+        self._attr_translation_key = command
+        self._attr_icon = _READ_ICONS[command]
+        self._attr_unique_id = f"{coordinator.data.serial_number}_{command}"
+
+    async def _send_command(self) -> None:
+        """Use the authenticated transport without publishing sensor data."""
+        api = self.coordinator.api
+        if self._command == "device_list":
+            await api.get_devices()
+        elif self._command == "history_values":
+            await api.get_device_history_values()
+        else:
+            await api.read_device_diagnostic(_READ_ENDPOINTS[self._command])
+
+    async def async_press(self) -> None:
+        """Issue only the selected read, using the existing sanitized API log."""
+        command = self._command.replace("_", "-")
+        _LOGGER.debug("Manual HTTP %s request started", command)
+        try:
+            async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                await self._send_command()
+        except (
+            ClientError,
+            ApiError,
+            TimeoutError,
+            ValidationError,
+            ValueError,
+            TypeError,
+        ) as err:
+            _LOGGER.warning(
+                "Manual HTTP %s request failed: %s", command, type(err).__name__
+            )
+            raise HomeAssistantError(
+                f"Could not read {command}. See the integration log."
+            ) from None
+        _LOGGER.debug("Manual HTTP %s request succeeded", command)
+
+
+class GruenbeckCloudHistoryValuesButton(GruenbeckCloudReadButton):
+    """Preserve the combined history diagnostic entity and ID."""
+
+    def __init__(self, coordinator: GruenbeckCloudCoordinator) -> None:
+        """Associate the combined history endpoint with the configured device."""
+        super().__init__(coordinator, "history_values")

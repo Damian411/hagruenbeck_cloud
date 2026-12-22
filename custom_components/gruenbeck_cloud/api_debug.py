@@ -33,6 +33,7 @@ _ENDPOINTS = {
     "parameters": "/parameters",
     "measurements/water": "/measurements/water",
     "measurements/salt": "/measurements/salt",
+    "measurements/history-values": "/measurements/history-values",
     "realtime/enter": "/realtime/enter",
     "realtime/refresh": "/realtime/refresh",
     "realtime/leave": "/realtime/leave",
@@ -213,7 +214,9 @@ def safe_technical_text(key: str, value: str) -> str:
     return _REDACTED
 
 
-def redact_payload(value: object, key: str = "", depth: int = 0) -> object:
+def redact_payload(
+    value: object, key: str = "", depth: int = 0, *, history_dates: bool = False
+) -> object:
     """Return a recursively sanitized copy without mutating cloud responses."""
     if depth >= _MAX_DEPTH:
         return "<depth limit>"
@@ -222,6 +225,18 @@ def redact_payload(value: object, key: str = "", depth: int = 0) -> object:
     if isinstance(value, dict):
         result: dict[str, object] = {}
         for index, (field_name, item) in enumerate(value.items()):
+            # Combined history buckets use ISO dates as dynamic dictionary keys.
+            # Permit these only for this diagnostic endpoint and these buckets.
+            if (
+                history_dates
+                and key in ("days", "months", "years")
+                and isinstance(field_name, str)
+                and _DATE_VALUE.fullmatch(field_name)
+            ):
+                result[field_name] = redact_payload(
+                    item, depth=depth + 1, history_dates=history_dates
+                )
+                continue
             if (
                 not isinstance(field_name, str)
                 or not _FIELD_NAME.fullmatch(field_name)
@@ -232,11 +247,14 @@ def redact_payload(value: object, key: str = "", depth: int = 0) -> object:
                 result[f"<redacted key {index}>"] = _REDACTED
                 continue
             result[field_name] = redact_payload(
-                item, _normalize_key(field_name), depth + 1
+                item, _normalize_key(field_name), depth + 1, history_dates=history_dates
             )
         return result
     if isinstance(value, list):
-        return [redact_payload(item, key, depth + 1) for item in value]
+        return [
+            redact_payload(item, key, depth + 1, history_dates=history_dates)
+            for item in value
+        ]
     if isinstance(value, float) and not math.isfinite(value):
         return _REDACTED
     if value is None or isinstance(value, (bool, int, float)):
@@ -398,7 +416,9 @@ def safe_response(source: str, payload: object) -> object:
     if source == "/realtime/off":
         return _off_response(payload)
     if isinstance(payload, (dict, list)):
-        return redact_payload(payload)
+        return redact_payload(
+            payload, history_dates=source == "/measurements/history-values"
+        )
     return "<empty response>" if payload == "" else "<non-JSON response>"
 
 
