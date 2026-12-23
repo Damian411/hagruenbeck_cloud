@@ -139,7 +139,9 @@ class HttpRealtimeSession:
         left = False
 
         try:
-            first = await self._request_refresh(1, timeout=HTTP_REALTIME_REQUEST_TIMEOUT)
+            first = await self._request_refresh(
+                1, timeout=HTTP_REALTIME_REQUEST_TIMEOUT
+            )
             if first is not None:
                 # The update deadline is relative to the first response,
                 # not to the most recent refresh or the sum of request times.

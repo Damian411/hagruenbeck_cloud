@@ -343,7 +343,9 @@ async def test_slow_second_refresh_skips_late_third(
 
 
 @pytest.mark.asyncio
-async def test_retry_failure_still_updates_and_leaves(api: Mock, wait: AsyncMock) -> None:
+async def test_retry_failure_still_updates_and_leaves(
+    api: Mock, wait: AsyncMock
+) -> None:
     """A transport error is not an empty response and must not trigger a retry."""
     api.refresh_sd.side_effect = [False, TimeoutError()]
     session = realtime.HttpRealtimeSession(api)
