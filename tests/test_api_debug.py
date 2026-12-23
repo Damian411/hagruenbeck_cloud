@@ -356,6 +356,7 @@ async def test_real_library_http_request(
     session.request.assert_called_once()
     assert "API diagnostics [HTTP timing] GET /update status=200" in caplog.text
     assert "'unknownMeasurement': 13" in caplog.text
+    assert caplog.text.count("[UPDATE_SUMMARY] 0/2 changed") == 1
     assert "secret-" not in caplog.text
 
 
@@ -527,3 +528,61 @@ def test_history_values_unsupported_endpoint_log(
         )
     assert "HTTP /measurements/history-values] status=404" in caplog.text
     assert "secret-" not in caplog.text
+
+
+def test_http_measurement_summary(caplog: pytest.LogCaptureFixture) -> None:
+    """Emit one summary for each response and compare only safe known fields."""
+    summary = api_debug.HttpMeasurementSummary()
+    refresh = _url("/api/devices/secret-device/realtime/refresh")
+    update = _url("/api/devices/secret-device/update")
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(refresh, {"mflow1": 1, "mflow2": 0, "name": "secret-old"})
+        summary.observe(update, {"mflow1": 10, "mflow2": 0})
+        summary.observe(refresh, {})
+        summary.observe(
+            refresh,
+            {
+                "mflow1": 2,
+                "mflow2": 3,
+                "name": "secret-new",
+                "mendreg1": "secret-text",
+            },
+        )
+        summary.observe(update, {"mflow1": 10, "mflow2": 0})
+        summary.observe(update, {"mflow1": 11, "mflow2": None})
+        summary.observe(update, {"mflow2": 4})
+        summary.observe(refresh, "")
+        summary.observe(_url("/api/devices/secret-other/update"), {"mflow1": 99})
+        summary.observe(_url("/api/devices/secret-device/parameters"), {"mflow1": 0})
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "[REFRESH_SUMMARY] 0/3 changed",
+        "[UPDATE_SUMMARY] 0/2 changed",
+        "[REFRESH_SUMMARY] 0/0 changed",
+        "[REFRESH_SUMMARY] 2/4 changed; mflow1 1 -> 2, mflow2 0 -> 3",
+        "[UPDATE_SUMMARY] 0/2 changed",
+        "[UPDATE_SUMMARY] 1/2 changed; mflow1 10 -> 11",
+        "[UPDATE_SUMMARY] 1/1 changed; mflow2 0 -> 4",
+        "[REFRESH_SUMMARY] 0/0 changed",
+        "[UPDATE_SUMMARY] 0/1 changed",
+    ]
+    assert "secret-" not in caplog.text
+
+
+def test_http_measurement_summary_debug_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Do not maintain stale diagnostic baselines when debug logging is disabled."""
+    summary = api_debug.HttpMeasurementSummary()
+    update = _url("/api/devices/secret-device/update")
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(update, {"mflow1": 1})
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=api_debug.__name__):
+        summary.observe(update, {"mflow1": 2})
+    assert not caplog.records
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(update, {"mflow1": 3})
+    assert [record.getMessage() for record in caplog.records] == [
+        "[UPDATE_SUMMARY] 0/1 changed"
+    ]

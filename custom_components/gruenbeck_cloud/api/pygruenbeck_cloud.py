@@ -113,6 +113,7 @@ class PyGruenbeckCloud:
 
         # Last responses
         self._response_log: deque[dict[str, Any]] = deque(maxlen=25)
+        self._measurement_summary = api_debug.HttpMeasurementSummary()
 
     @staticmethod
     def _placeholder_to_values_dict(
@@ -767,6 +768,8 @@ class PyGruenbeckCloud:
                 if use_cookies:
                     session.cookie_jar.update_cookies(resp.cookies)
 
+                if 200 <= resp.status < 300:
+                    self._measurement_summary.observe(url, response)
                 return response
         except TimeoutError:
             raise RequestTimeoutError("Cloud request timed out") from None
