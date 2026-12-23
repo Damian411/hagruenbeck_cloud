@@ -17,16 +17,25 @@
   commands or trigger another poll. The handshake callback is scoped to the
   connection attempt rather than installed on the API client's enter method.
 
-## Preserved behavior
+## Polling behavior
 
-HTTP + Realtime uses one refresh, a 10-second wait after a successful
-response (including an empty response), and one update. No additional
-refresh is sent. A recoverable refresh error still allows one update.
+HTTP + Realtime uses one refresh and schedules one update ten seconds
+after its response. An empty response allows refresh 2 after five seconds;
+an empty second response allows refresh 3 after three more seconds if the
+update deadline permits. Retry requests are bounded by the remaining
+update budget. One leave follows the update after one second. A recoverable
+refresh error still permits an update; a recoverable leave error does not
+invalidate the measurements. The HTTP polling interval is measured between
+poll starts, including request and wait durations. Home Assistant retains
+its usual scheduling granularity, manual refresh and retry behavior. If a
+poll exceeds its interval, missed slots are skipped instead of overlapping
+requests.
 HTTP + WebSocket retains the 10-second sampling deadline, 5-second second
 refresh threshold, 55-minute connection age limit, one ping attempt per
 active session, idle reader, leave and existing HTTP fallback. Measurement
 decoding, precedence, sample timestamps, series routing and polling intervals
-are unchanged. Neither mode introduces additional cloud requests.
+are unchanged. Only the HTTP + Realtime mode adds conditional refresh
+requests and one leave.
 
 The official app is outside the integration's control. Manual endpoint
 experiments remain independent and may affect the same cloud-side state

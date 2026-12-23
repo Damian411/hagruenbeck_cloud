@@ -324,6 +324,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._history_values_fallback_date: date | None = None
         self._debug_system_logged = False
         self._last_successful_poll: float | None = None
+        self._poll_started_at: float | None = None
         self.debug_sensor_snapshot: Callable[[Device], object] | None = None
 
         self.unsub: CALLBACK_TYPE | None = None
@@ -809,9 +810,29 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 pass
         _apply_http_failure(device, self.logger)
 
+    @callback
+    def _schedule_refresh(self) -> None:
+        """Keep HTTP poll starts one configured interval apart."""
+        configured = self.update_interval
+        if not self.http_only or self._poll_started_at is None or not configured:
+            super()._schedule_refresh()
+            return
+
+        # Home Assistant schedules relative to completion at whole-second
+        # granularity. Offset the elapsed whole seconds to retain its stagger
+        # and lifecycle handling. Skip elapsed slots after an unusually long poll.
+        elapsed = max(0, int(monotonic()) - int(self._poll_started_at))
+        interval = configured.total_seconds()
+        try:
+            self.update_interval = timedelta(seconds=interval - elapsed % interval)
+            super()._schedule_refresh()
+        finally:
+            self.update_interval = configured
+
     async def _async_update_data(self) -> Device:
         """Serialize polls and parameter writes for this configured device."""
         async with self._device_update_lock:
+            self._poll_started_at = monotonic()
             return await self._async_poll_data()
 
     async def _async_poll_data(self) -> Device:

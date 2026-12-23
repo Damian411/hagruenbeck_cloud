@@ -217,9 +217,12 @@ async def test_outside_http_session(device: Device) -> None:
 
 
 @pytest.mark.asyncio
-async def test_first_refresh_failure_clears_capture(device: Device) -> None:
+async def test_first_refresh_failure_clears_capture(
+    device: Device, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Reset an old capture before a session and clear it after the read."""
     device.http_refresh_sample = {"hwaterusage0": 89}
+    monkeypatch.setattr(realtime, "sleep", AsyncMock())
     api = Mock(
         device=device,
         enter_sd=AsyncMock(),
@@ -237,7 +240,7 @@ async def test_first_refresh_failure_clears_capture(device: Device) -> None:
     api.refresh_sd.assert_awaited_once()
     api.enter_sd.assert_not_awaited()
     api.off.assert_not_awaited()
-    api.leave_sd.assert_not_awaited()
+    api.leave_sd.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -669,17 +672,18 @@ async def test_empty_update_retains_last_observed_sample(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("refresh_response", "average", "retained"),
+    ("refresh_responses", "average", "retained"),
     [
-        ({"maverage": 352, "hwaterusage0": 89}, 352, False),
-        ({}, 316, True),
-        ("", 316, True),
+        ([{"maverage": 352, "hwaterusage0": 89}], 352, False),
+        ([{}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
+        (["", {}, {"maverage": 352, "hwaterusage0": 89}], 352, False),
+        (["", {}, {}], 316, True),
     ],
 )
 async def test_http_request_builder_preserves_refresh_cycle(
     device: Device,
     monkeypatch: pytest.MonkeyPatch,
-    refresh_response: dict[str, int] | str,
+    refresh_responses: list[dict[str, int] | str],
     average: int,
     retained: bool,
 ) -> None:
@@ -692,16 +696,19 @@ async def test_http_request_builder_preserves_refresh_cycle(
     monkeypatch.setattr(
         api, "_get_web_access_token", AsyncMock(return_value="synthetic-token")
     )
-    timeline: list[tuple[str, str | int]] = []
+    timeline: list[tuple[str, str | float]] = []
     update_data = {"mrescapa1": 1177, "hwaterusage0": 0}
-    responses = iter([refresh_response, update_data])
+    responses = iter([*refresh_responses, update_data, {}])
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(realtime, "monotonic", clock)
 
     async def request(**kwargs: Any) -> dict[str, int] | str:
         timeline.append(("request", kwargs["url"].path))
         return next(responses)
 
-    async def delay(seconds: int) -> None:
+    async def delay(seconds: float) -> None:
         timeline.append(("wait", seconds))
+        clock.return_value += seconds
 
     monkeypatch.setattr(api, "_http_request", request)
     monkeypatch.setattr(realtime, "sleep", delay)
@@ -720,8 +727,20 @@ async def test_http_request_builder_preserves_refresh_cycle(
     assert await session.refresh(read_update, apply_update)
     refresh_path = f"/api/devices/{device.id}/realtime/refresh"
     update_path = f"/api/devices/{device.id}/update"
-    expected: list[tuple[str, str | int]] = [("request", refresh_path), ("wait", 10)]
-    expected.append(("request", update_path))
+    leave_path = f"/api/devices/{device.id}/realtime/leave"
+    expected: list[tuple[str, str | float]] = [("request", refresh_path)]
+    elapsed = 0
+    for wait_seconds in (5, 3)[: len(refresh_responses) - 1]:
+        expected.extend([("wait", wait_seconds), ("request", refresh_path)])
+        elapsed += wait_seconds
+    expected.extend(
+        [
+            ("wait", 10 - elapsed),
+            ("request", update_path),
+            ("wait", 1),
+            ("request", leave_path),
+        ]
+    )
     assert timeline == expected
     assert device.realtime.remaining_capacity_volume == 1177
     assert device.additional_measurements.refresh_hwaterusage0 == 0
