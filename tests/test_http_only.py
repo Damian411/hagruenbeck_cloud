@@ -1,5 +1,7 @@
 """Regression tests for HTTP polling and realtime without WebSocket."""
+import asyncio
 from datetime import UTC, date, datetime, time, timedelta
+import logging
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
@@ -17,6 +19,7 @@ from custom_components.gruenbeck_cloud.const import resolve_poll_minutes
 from custom_components.gruenbeck_cloud.sensor import (
     _async_remove_legacy_temperature_entity,
 )
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 
 @pytest.fixture(params=sorted(DEVICE_SERIES.values()))
@@ -202,7 +205,7 @@ async def test_poll_paths(
         read_http_update=AsyncMock(return_value={"mresidcap1": 38}),
         get_water_temperature=AsyncMock(return_value=-9.0),
         enter_sd=AsyncMock(),
-        refresh_sd=AsyncMock(return_value=False),
+        refresh_sd=AsyncMock(return_value=True),
         realtime_off=AsyncMock(),
         leave_sd=AsyncMock(),
         connect=AsyncMock(),
@@ -224,6 +227,7 @@ async def test_poll_paths(
         cloud.GruenbeckCloudCoordinator._apply_http_update(coordinator, dev, data)
     )
     wait = AsyncMock()
+    monkeypatch.setattr(realtime, "monotonic", lambda: 100.0)
     monkeypatch.setattr(realtime, "sleep", wait)
     api.attach_mock(wait, "wait")
     monkeypatch.setattr(cloud, "monotonic", lambda: 100.0)
@@ -241,6 +245,8 @@ async def test_poll_paths(
             call.refresh_sd(),
             call.wait(10),
             call.read_http_update(device),
+            call.wait(1),
+            call.leave_sd(),
         ]
         coordinator._debug_poll_result.assert_called_once_with(
             device, 100.0, "HTTP + Realtime"
@@ -298,7 +304,7 @@ async def test_history_schedule_and_no_websocket(
         )
     )
     api.enter_sd = AsyncMock()
-    api.refresh_sd = AsyncMock(return_value=False)
+    api.refresh_sd = AsyncMock(return_value=True)
     api.realtime_off = AsyncMock()
     api.leave_sd = AsyncMock()
     api.connect = AsyncMock()
@@ -358,7 +364,7 @@ async def test_history_schedule_and_no_websocket(
     api.enter_sd.assert_not_awaited()
     assert api.refresh_sd.await_count == 4
     api.realtime_off.assert_not_awaited()
-    api.leave_sd.assert_not_awaited()
+    assert api.leave_sd.await_count == 4
     assert api.read_http_update.await_count == 4
     api.connect.assert_not_awaited()
     await cloud.GruenbeckCloudCoordinator.disconnect(coordinator)
@@ -376,3 +382,70 @@ async def test_http_connection_failure_aborts_poll() -> None:
             coordinator, device
         )
     coordinator.api.get_http_realtime.assert_awaited_once_with(device)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http_only", "durations", "expected_starts"),
+    [
+        (True, [11.6, 23.8, 12.1], [100.25, 1900.25, 3700.25, 5500.25]),
+        (True, [1805, 11], [100.25, 3700.25, 5500.25]),
+        (False, [11, 23], [100.25, 1911.25, 3734.25]),
+    ],
+)
+async def test_poll_start_cadence(
+    http_only: bool,
+    durations: list[float],
+    expected_starts: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Check actual HA scheduling with changing durations and an overrun."""
+    coordinator = cloud.GruenbeckCloudCoordinator.__new__(
+        cloud.GruenbeckCloudCoordinator
+    )
+    hass = Mock(is_stopping=False)
+    clock = Mock(return_value=expected_starts[0])
+    hass.loop.time = clock
+    monkeypatch.setattr(cloud, "monotonic", clock)
+    DataUpdateCoordinator.__init__(
+        coordinator,
+        hass,
+        logging.getLogger(__name__),
+        config_entry=None,
+        name="test",
+        update_interval=timedelta(minutes=30),
+    )
+    coordinator.http_only = http_only
+    coordinator._poll_started_at = None
+    coordinator._device_update_lock = asyncio.Lock()
+    coordinator._microsecond = 0.25
+
+    for index, duration in enumerate(durations):
+        assert clock.return_value == expected_starts[index]
+
+        async def poll(elapsed: float = duration, fail: bool = index == 1) -> Mock:
+            clock.return_value += elapsed
+            if fail:
+                raise UpdateFailed("test")
+            return Mock()
+
+        monkeypatch.setattr(coordinator, "_async_poll_data", poll)
+        if index == 0:
+            await coordinator.async_refresh()
+            coordinator.async_add_listener(Mock())
+        else:
+            await coordinator._handle_refresh_interval()
+        next_start = hass.loop.call_at.call_args.args[0]
+        assert next_start == expected_starts[index + 1]
+        assert coordinator.update_interval == timedelta(minutes=30)
+        clock.return_value = next_start
+
+    # Retain Home Assistant's explicit server retry delay and polling toggle.
+    coordinator._retry_after = 42
+    coordinator._schedule_refresh()
+    assert hass.loop.call_at.call_args.args[0] == int(clock.return_value) + 42.25
+    assert coordinator.update_interval == timedelta(minutes=30)
+    hass.loop.call_at.reset_mock()
+    coordinator.config_entry = Mock(pref_disable_polling=True)
+    coordinator._schedule_refresh()
+    hass.loop.call_at.assert_not_called()

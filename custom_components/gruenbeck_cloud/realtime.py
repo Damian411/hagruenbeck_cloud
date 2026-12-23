@@ -37,6 +37,9 @@ _SESSION_TIMEOUT = 10
 _WS_REFRESH_DELAY = 5
 HTTP_REALTIME_REQUEST_TIMEOUT = 10
 _HTTP_REALTIME_WAIT_SECONDS = 10
+_HTTP_REALTIME_SECOND_WAIT_SECONDS = 5
+_HTTP_REALTIME_THIRD_WAIT_SECONDS = 3
+_HTTP_REALTIME_LEAVE_WAIT_SECONDS = 1
 _RECONNECT_SECONDS = 55 * 60
 _MESSAGE_TYPES = frozenset({"CurrSlow", "Current"})
 
@@ -55,7 +58,7 @@ class HttpRealtimeSession:
         read_update: Callable[[], Awaitable[dict[str, Any] | None]],
         apply_update: Callable[[dict[str, Any] | None], None] | None = None,
     ) -> bool:
-        """Request one refresh, then read and apply /update once."""
+        """Collect conditional refreshes, read /update once, then leave."""
         async with self._lock:
             if self._closed:
                 raise ClientStateError("HTTP realtime session is closed")
@@ -68,11 +71,60 @@ class HttpRealtimeSession:
                 if device is not None:
                     device.http_refresh_sample = None
 
-    async def _request_refresh(self, number: int) -> bool:
-        """Identify the following masked HTTP timing and payload in debug logs."""
+    async def _request_refresh(self, number: int, *, timeout: float) -> bool | None:
+        """Distinguish empty responses from recoverable request failures."""
         debug_snapshot("HTTP refresh request", lambda: {"number": number})
-        async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
-            return await self.api.refresh_sd()
+        try:
+            async with asyncio.timeout(timeout):
+                return await self.api.refresh_sd()
+        except AuthenticationError:
+            raise
+        except (
+            ClientError,
+            ApiError,
+            TimeoutError,
+            ValidationError,
+            ValueError,
+            TypeError,
+        ) as err:
+            _LOGGER.debug(
+                "HTTP realtime refresh %s failed: %s", number, type(err).__name__
+            )
+            return None
+
+    async def _retry_refresh(
+        self, number: int, delay: float, deadline: float
+    ) -> bool | None:
+        """Retry only while there is time before the scheduled update."""
+        if monotonic() + delay >= deadline:
+            return None
+        await sleep(delay)
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return None
+        return await self._request_refresh(
+            number, timeout=min(remaining, HTTP_REALTIME_REQUEST_TIMEOUT)
+        )
+
+    async def _leave(self) -> bool:
+        """Send one bounded leave without invalidating successfully read data."""
+        debug_snapshot("HTTP leave request", lambda: {})
+        try:
+            async with asyncio.timeout(HTTP_REALTIME_REQUEST_TIMEOUT):
+                await self.api.leave_sd()
+        except AuthenticationError:
+            raise
+        except (
+            ClientError,
+            ApiError,
+            TimeoutError,
+            ValidationError,
+            ValueError,
+            TypeError,
+        ) as err:
+            _LOGGER.debug("HTTP realtime leave failed: %s", type(err).__name__)
+            return False
+        return True
 
     async def _refresh(
         self,
@@ -81,30 +133,33 @@ class HttpRealtimeSession:
     ) -> bool:
         """Return whether the first refresh request succeeded."""
         started = monotonic()
-        refreshed = False
-        first_has_data = False
-        wait_seconds = 0
+        first: bool | None = None
+        second: bool | None = None
+        third: bool | None = None
+        left = False
 
         try:
-            try:
-                first_has_data = await self._request_refresh(1)
-                refreshed = True
-            except AuthenticationError:
-                raise
-            except (
-                ClientError,
-                ApiError,
-                TimeoutError,
-                ValidationError,
-                ValueError,
-                TypeError,
-            ) as err:
-                _LOGGER.debug("HTTP realtime refresh 1 failed: %s", type(err).__name__)
-
-            if refreshed:
-                await sleep(_HTTP_REALTIME_WAIT_SECONDS)
-                wait_seconds += _HTTP_REALTIME_WAIT_SECONDS
+            first = await self._request_refresh(
+                1, timeout=HTTP_REALTIME_REQUEST_TIMEOUT
+            )
+            if first is not None:
+                # The update deadline is relative to the first response,
+                # not to the most recent refresh or the sum of request times.
+                deadline = monotonic() + _HTTP_REALTIME_WAIT_SECONDS
+                if first is False:
+                    second = await self._retry_refresh(
+                        2, _HTTP_REALTIME_SECOND_WAIT_SECONDS, deadline
+                    )
+                    if second is False:
+                        third = await self._retry_refresh(
+                            3, _HTTP_REALTIME_THIRD_WAIT_SECONDS, deadline
+                        )
+                remaining = deadline - monotonic()
+                if remaining > 0:
+                    await sleep(remaining)
             update = await read_update()
+            await sleep(_HTTP_REALTIME_LEAVE_WAIT_SECONDS)
+            left = await self._leave()
             if apply_update is not None:
                 apply_update(update)
         finally:
@@ -112,12 +167,14 @@ class HttpRealtimeSession:
                 "HTTP realtime session",
                 lambda: {
                     "elapsed_seconds": monotonic() - started,
-                    "refresh_succeeded": refreshed,
-                    "first_refresh_has_data": first_has_data,
-                    "wait_seconds": wait_seconds,
+                    "refresh_succeeded": first is not None,
+                    "first_refresh_has_data": bool(first),
+                    "second_refresh_has_data": bool(second),
+                    "third_refresh_has_data": bool(third),
+                    "leave_succeeded": left,
                 },
             )
-        return refreshed
+        return first is not None
 
     async def close(self) -> None:
         """Wait for in-flight session cleanup before closing the API client."""
