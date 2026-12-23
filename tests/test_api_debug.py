@@ -589,7 +589,6 @@ def test_http_measurement_summary_debug_only(
     ]
 
 
-
 def test_new_cloud_fields_per_device_and_source(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -605,9 +604,7 @@ def test_new_cloud_fields_per_device_and_source(
         summary.observe(update, {"mpressure": 4.2})
         summary.observe(refresh, {"mpressure": 4.2})
         summary.observe(other, {"mpressure": 5})
-        summary.observe(
-            _url("/api/devices/secret-device/parameters"), {"mpressure": 6}
-        )
+        summary.observe(_url("/api/devices/secret-device/parameters"), {"mpressure": 6})
 
     messages = [record.getMessage() for record in caplog.records]
     assert [m for m in messages if "[NEW_CLOUD_FIELD]" in m] == [
