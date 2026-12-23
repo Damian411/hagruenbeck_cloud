@@ -215,6 +215,16 @@ def safe_technical_text(key: str, value: str) -> str:
     return _REDACTED
 
 
+def _safe_field_name(key: object) -> bool:
+    """Reject dynamic keys that may themselves contain identifiers or secrets."""
+    return (
+        isinstance(key, str)
+        and _FIELD_NAME.fullmatch(key) is not None
+        and not _LONG_DIGITS.search(key)
+        and not _HEX_IDENTIFIER.fullmatch(key)
+    )
+
+
 def redact_payload(
     value: object, key: str = "", depth: int = 0, *, history_dates: bool = False
 ) -> object:
@@ -238,12 +248,7 @@ def redact_payload(
                     item, depth=depth + 1, history_dates=history_dates
                 )
                 continue
-            if (
-                not isinstance(field_name, str)
-                or not _FIELD_NAME.fullmatch(field_name)
-                or _LONG_DIGITS.search(field_name)
-                or _HEX_IDENTIFIER.fullmatch(field_name)
-            ):
+            if not _safe_field_name(field_name):
                 # Dynamic keys may themselves be identifiers or secrets.
                 result[f"<redacted key {index}>"] = _REDACTED
                 continue
@@ -301,6 +306,17 @@ _SUMMARY_FIELDS = frozenset(
     iregtrig
     """.split()
 )
+# Known device metadata and detail fields are not measurement-summary fields.
+# Keep them out of discovery messages without expanding the change allowlist.
+_KNOWN_CLOUD_FIELDS = _SUMMARY_FIELDS | frozenset(
+    """
+    id serialNumber name type series register isRegistered isncu sncu
+    iothub-enqueuedtime startup startUp hwVersionCl hardwareVersion hwVersion
+    swVersion softwareVersion mode regMode nextRegeneration regMo1 regMo2
+    timeZone lastService errors nominalFlow rawWater softWater unit
+    installedOn estatus calcRegMo1 calcRegMo2 realtime parameters water salt
+    """.split()
+)
 _SUMMARY_LABELS = {
     "/realtime/refresh": "REFRESH_SUMMARY",
     "/update": "UPDATE_SUMMARY",
@@ -312,9 +328,33 @@ class HttpMeasurementSummary:
 
     def __init__(self) -> None:
         self._previous: dict[str, dict[str, object]] = {}
+        self._reported_fields: dict[str, set[str]] = {}
+
+    def _report_new_fields(
+        self, path: str, source: str, data: dict[str, object]
+    ) -> None:
+        """Report unknown top-level fields once per device and HTTP source."""
+        reported = self._reported_fields.setdefault(path, set())
+        for key, value in data.items():
+            if (
+                not _safe_field_name(key)
+                or key in _KNOWN_CLOUD_FIELDS
+                or key in reported
+                or sensitive_field(key)
+            ):
+                continue
+            # Reuse the privacy filter. Do not duplicate nested payloads or
+            # unknown free text in discovery messages.
+            safe = (
+                _REDACTED
+                if isinstance(value, (dict, list))
+                else redact_payload(value, _normalize_key(key))
+            )
+            _LOGGER.debug("[NEW_CLOUD_FIELD] %s: %s=%r", source, key, safe)
+            reported.add(key)
 
     def observe(self, url: object, payload: object) -> None:
-        """Log one line per successful refresh/update, without affecting the API."""
+        """Log a summary and discover new fields without affecting the API."""
         if not _LOGGER.isEnabledFor(logging.DEBUG):
             self._previous.clear()
             return
@@ -327,7 +367,8 @@ class HttpMeasurementSummary:
             ):
                 return
             # The path separates devices and sources, but is never logged.
-            previous = self._previous.setdefault(url.path.rstrip("/"), {})
+            path = url.path.rstrip("/")
+            previous = self._previous.setdefault(path, {})
             data = payload if isinstance(payload, dict) else {}
             changed = []
             for key in sorted(_SUMMARY_FIELDS.intersection(data)):
@@ -356,6 +397,7 @@ class HttpMeasurementSummary:
                 len(data),
                 suffix,
             )
+            self._report_new_fields(path, source, data)
 
 
 # Context variables isolate concurrent requests and WebSocket listeners.
