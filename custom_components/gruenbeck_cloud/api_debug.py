@@ -342,9 +342,7 @@ class HttpMeasurementSummary:
                     continue
                 if key in previous:
                     old = previous[key]
-                    if old != value or isinstance(old, bool) != isinstance(
-                        value, bool
-                    ):
+                    if old != value or isinstance(old, bool) != isinstance(value, bool):
                         changed.append(f"{key} {old!r} -> {value!r}")
                 # First observations seed the baseline. Omitted or invalid
                 # values never erase it, even after an empty response.
