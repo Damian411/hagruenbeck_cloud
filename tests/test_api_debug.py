@@ -357,6 +357,7 @@ async def test_real_library_http_request(
     assert "API diagnostics [HTTP timing] GET /update status=200" in caplog.text
     assert "'unknownMeasurement': 13" in caplog.text
     assert caplog.text.count("[UPDATE_SUMMARY] 0/2 changed") == 1
+    assert "[NEW_CLOUD_FIELD] /update: unknownMeasurement=13" in caplog.text
     assert "secret-" not in caplog.text
 
 
@@ -585,4 +586,99 @@ def test_http_measurement_summary_debug_only(
         summary.observe(update, {"mflow1": 3})
     assert [record.getMessage() for record in caplog.records] == [
         "[UPDATE_SUMMARY] 0/1 changed"
+    ]
+
+
+
+def test_new_cloud_fields_per_device_and_source(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Discover unknown fields on first observation, even after an empty poll."""
+    summary = api_debug.HttpMeasurementSummary()
+    update = _url("/api/devices/secret-device/update")
+    refresh = _url("/api/devices/secret-device/realtime/refresh")
+    other = _url("/api/devices/secret-other/update")
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(update, {"mflow1": 1})
+        summary.observe(update, {"mflow1": 2, "mpressure": 3.8})
+        summary.observe(update, {})
+        summary.observe(update, {"mpressure": 4.2})
+        summary.observe(refresh, {"mpressure": 4.2})
+        summary.observe(other, {"mpressure": 5})
+        summary.observe(
+            _url("/api/devices/secret-device/parameters"), {"mpressure": 6}
+        )
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert [m for m in messages if "[NEW_CLOUD_FIELD]" in m] == [
+        "[NEW_CLOUD_FIELD] /update: mpressure=3.8",
+        "[NEW_CLOUD_FIELD] /realtime/refresh: mpressure=4.2",
+        "[NEW_CLOUD_FIELD] /update: mpressure=5",
+    ]
+    assert "[UPDATE_SUMMARY] 1/2 changed; mflow1 1 -> 2" in messages
+    assert len([m for m in messages if "[UPDATE_SUMMARY]" in m]) == 5
+    assert len([m for m in messages if "[REFRESH_SUMMARY]" in m]) == 1
+    assert "secret-" not in caplog.text
+
+
+def test_new_cloud_fields_privacy(caplog: pytest.LogCaptureFixture) -> None:
+    """Keep unknown text and nested data private and skip sensitive keys."""
+    summary = api_debug.HttpMeasurementSummary()
+    payload = {
+        "mflow1": 1,
+        "isRegistered": True,
+        "register": True,
+        "iothub-enqueuedtime": "2026-12-11T00:00:00",
+        "newNumber": 0,
+        "newFlag": False,
+        "newNull": None,
+        "newText": "secret-text",
+        "newObject": {"value": "secret-nested"},
+        "newList": ["secret-list"],
+        "newNaN": float("nan"),
+        "futureToken": 123456,
+        "serialNumber": "secret-serial",
+        "BS123456789": 99,
+        "secret@example.org": 42,
+    }
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(_url("/api/devices/secret-device/update"), payload)
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "[UPDATE_SUMMARY] 0/15 changed",
+        "[NEW_CLOUD_FIELD] /update: newNumber=0",
+        "[NEW_CLOUD_FIELD] /update: newFlag=False",
+        "[NEW_CLOUD_FIELD] /update: newNull=None",
+        "[NEW_CLOUD_FIELD] /update: newText='<redacted>'",
+        "[NEW_CLOUD_FIELD] /update: newObject='<redacted>'",
+        "[NEW_CLOUD_FIELD] /update: newList='<redacted>'",
+        "[NEW_CLOUD_FIELD] /update: newNaN='<redacted>'",
+    ]
+    assert "secret-" not in caplog.text
+    assert payload["newText"] == "secret-text"
+    assert payload["newObject"] == {"value": "secret-nested"}
+
+
+def test_new_cloud_fields_debug_only(caplog: pytest.LogCaptureFixture) -> None:
+    """Keep discovery history across debug toggles, not across client instances."""
+    summary = api_debug.HttpMeasurementSummary()
+    update = _url("/api/devices/secret-device/update")
+    with caplog.at_level(logging.INFO, logger=api_debug.__name__):
+        summary.observe(update, {"newField": 1})
+    assert not caplog.records
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(update, {"newField": 2})
+    with caplog.at_level(logging.INFO, logger=api_debug.__name__):
+        summary.observe(update, {"newField": 3})
+    with caplog.at_level(logging.DEBUG, logger=api_debug.__name__):
+        summary.observe(update, {"newField": 4})
+        api_debug.HttpMeasurementSummary().observe(update, {"newField": 5})
+
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if "[NEW_CLOUD_FIELD]" in record.getMessage()
+    ] == [
+        "[NEW_CLOUD_FIELD] /update: newField=2",
+        "[NEW_CLOUD_FIELD] /update: newField=5",
     ]
