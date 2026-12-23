@@ -289,6 +289,77 @@ def _http_source(url: object) -> str | None:
     return _ENDPOINTS.get("/".join(parts[endpoint_start:]).rstrip("/"))
 
 
+# Explicitly allow technical fields, not arbitrary identifiers or free text.
+_SUMMARY_FIELDS = frozenset(
+    """
+    hasError mcapacity mcountreg mcountwater1 mcountwater2 mcountwatertank
+    mcurrent mflow1 mflow2 mflowblend mflowmax mflowmax1reg2 mflowmax2reg1
+    mflowreg1 mflowreg2 mhardsoftw mlifeadsorb mlime mmaint mendreg1 mendreg2
+    mremregstep mregstatus mregpercent1 mregpercent2 mrescapa1 mrescapa2
+    mresidcap1 mresidcap2 mreswatadmod msaltrange msaltusage mstep1 mstep2 mtemp
+    hwaterusage0 hlime0 hsaltusage0 maverage mstddev minspect mcountregservice
+    iregtrig
+    """.split()
+)
+_SUMMARY_LABELS = {
+    "/realtime/refresh": "REFRESH_SUMMARY",
+    "/update": "UPDATE_SUMMARY",
+}
+
+
+class HttpMeasurementSummary:
+    """Compare safe observations independently for each device and HTTP source."""
+
+    def __init__(self) -> None:
+        self._previous: dict[str, dict[str, object]] = {}
+
+    def observe(self, url: object, payload: object) -> None:
+        """Log one line per successful refresh/update, without affecting the API."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            self._previous.clear()
+            return
+        with suppress(Exception):
+            source = _http_source(url)
+            if (
+                source is None
+                or source not in _SUMMARY_LABELS
+                or not isinstance(url, URL)
+            ):
+                return
+            # The path separates devices and sources, but is never logged.
+            previous = self._previous.setdefault(url.path.rstrip("/"), {})
+            data = payload if isinstance(payload, dict) else {}
+            changed = []
+            for key in sorted(_SUMMARY_FIELDS.intersection(data)):
+                value = data[key]
+                if isinstance(value, float) and not math.isfinite(value):
+                    continue
+                if isinstance(value, str):
+                    value = safe_technical_text(_normalize_key(key), value)
+                    if not value or value == _REDACTED:
+                        continue
+                elif not isinstance(value, (bool, int, float)):
+                    continue
+                if key in previous:
+                    old = previous[key]
+                    if old != value or isinstance(old, bool) != isinstance(
+                        value, bool
+                    ):
+                        changed.append(f"{key} {old!r} -> {value!r}")
+                # First observations seed the baseline. Omitted or invalid
+                # values never erase it, even after an empty response.
+                previous[key] = value
+
+            suffix = "; " + ", ".join(changed) if changed else ""
+            _LOGGER.debug(
+                "[%s] %d/%d changed%s",
+                _SUMMARY_LABELS[source],
+                len(changed),
+                len(data),
+                suffix,
+            )
+
+
 # Context variables isolate concurrent requests and WebSocket listeners.
 _HTTP_TIMING: ContextVar[tuple[str, str, float] | None] = ContextVar(
     "gruenbeck_http_timing", default=None
