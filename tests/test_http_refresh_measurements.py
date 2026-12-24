@@ -290,7 +290,9 @@ def test_refresh_sensor_descriptions(device: Device) -> None:
     for key, value in _RAW.items():
         desc = descriptions[f"refresh_{key}"]
         assert desc.value_fn(device) == value
-        assert desc.entity_registry_enabled_default
+        assert desc.entity_registry_enabled_default == (
+            key not in {"mcountregservice", "mregpercent1"}
+        )
         assert desc.entity_category == EntityCategory.DIAGNOSTIC
         assert desc.translation_key == desc.key
         if key == "hwaterusage0":
