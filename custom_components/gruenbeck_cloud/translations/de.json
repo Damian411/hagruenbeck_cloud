@@ -418,8 +418,8 @@
       }
     },
     "sensor": {
-      "next_regeneration": {
-        "name": "Nächste Regeneration"
+      "scheduled_regeneration": {
+        "name": "Geplante Regeneration"
       },
       "startup": {
         "name": "Inbetriebsnahmedatum"

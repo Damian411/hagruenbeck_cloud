@@ -98,7 +98,7 @@ def test_partial_detail_skips_cached_decoders(
     assert result.logger is device.logger
     assert result.startup == date(2025, 8, 29)
     assert result.time_zone == timezone(timedelta(hours=1))
-    assert result.next_regeneration == datetime(
+    assert result.scheduled_regeneration == datetime(
         2026, 1, 2, 6, 30, tzinfo=timezone(timedelta(hours=1))
     )
     assert result.additional_measurements.installed_on == date(2025, 8, 29)

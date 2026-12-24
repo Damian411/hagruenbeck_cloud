@@ -160,7 +160,9 @@ async def test_vendored_device_and_parameters(
     assert device.register is True
     assert device.is_softliq_se() is is_se
     assert device.startup == date(2025, 1, 2)
-    assert device.next_regeneration == datetime.fromisoformat("2026-01-03T02:00:00")
+    assert device.scheduled_regeneration == datetime.fromisoformat(
+        "2026-01-03T02:00:00"
+    )
     assert device.hardware_version == "test-hw"
     assert device.software_version == "test-sw"
     assert device.mode == 1

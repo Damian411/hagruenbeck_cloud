@@ -289,8 +289,8 @@
       "make_up_water_volume": {
         "name": "Make-up water volume"
       },
-      "next_regeneration": {
-        "name": "Next Regeneration"
+      "scheduled_regeneration": {
+        "name": "Scheduled Regeneration"
       },
       "next_service": {
         "name": "Next Service"

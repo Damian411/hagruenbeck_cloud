@@ -9,6 +9,8 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 
 **This integration will set up the following entities.**
 
+**Breaking change:** The scheduled regeneration sensor replaces the former `next_regeneration` entity with a new unique ID. Update automations, templates and dashboards that reference the previous entity; there is no automatic migration.
+
 | Platform                                                    | Description                                                                                                                                                  | Enabled by default |
 |-------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
 | __Binary sensor__                                           |                                                                                                                                                              ||
@@ -18,7 +20,7 @@ Custom integration for Grünbeck Cloud water softeners in [Home Assistant](https
 | __Event__ | | |
 | `event.<device_name>_device_alert` | Timestamp and details of the latest newly detected unresolved alert. | :white_check_mark: |
 | __Sensor__                                                  |                                                                                                                                                              ||
-| `sensor.<device_name>_next_regeneration`                    | Sensor showing when next regeneration will be                                                                                                                | :white_check_mark: |
+| `sensor.<device_name>_scheduled_regeneration` | Scheduled regeneration timestamp; may be in the past. | :white_check_mark: |
 | `sensor.<device_name>_next_service`                         | Sensor showing how many days left until next service                                                                                                         | :no_entry_sign: |
 | `sensor.<device_name>_raw_water`                            | Sensor showing configured raw water value                                                                                                                    | :white_check_mark: |
 | `sensor.<device_name>_regeneration_counter`                 | Sensor showing current regeneration counter                                                                                                                  | :white_check_mark: |

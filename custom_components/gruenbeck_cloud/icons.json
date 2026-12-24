@@ -11,7 +11,7 @@
       }
     },
     "sensor": {
-      "next_regeneration": {
+      "scheduled_regeneration": {
         "default": "mdi:water-sync"
       },
       "startup": {
