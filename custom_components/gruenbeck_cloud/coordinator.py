@@ -731,8 +731,8 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     )
                 else:
                     # Cloud aggregation may lag behind the local date change.
-                    # Retry hourly rather than every realtime poll.
-                    next_refresh = now + _HISTORY_REFRESH_SECONDS
+                    # Retry on the next regular poll.
+                    next_refresh = now
                 self._next_history_refresh.update(water=next_refresh, salt=next_refresh)
                 return
 
