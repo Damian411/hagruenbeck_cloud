@@ -12,21 +12,30 @@ _ROOT = Path(__file__).resolve().parents[1] / "custom_components/gruenbeck_cloud
     [
         (
             "strings.json",
-            "6 to 60 whole minutes (default: 15).",
-            "Enter a whole number between 6 and 60.",
-            "temporary synchronization issues",
+            "6 to 1,440 whole minutes (default: 30).",
+            "Enter a whole number between 6 and 1,440.",
+            "Polling intervals below 30 minutes or simultaneous use of the "
+            "integration and the Grünbeck app may cause the Grünbeck Cloud to "
+            "return outdated measurement data. Measurements are only updated "
+            "again after a sufficiently long pause in polling.",
         ),
         (
             "translations/en.json",
-            "6 to 60 whole minutes (default: 15).",
-            "Enter a whole number between 6 and 60.",
-            "temporary synchronization issues",
+            "6 to 1,440 whole minutes (default: 30).",
+            "Enter a whole number between 6 and 1,440.",
+            "Polling intervals below 30 minutes or simultaneous use of the "
+            "integration and the Grünbeck app may cause the Grünbeck Cloud to "
+            "return outdated measurement data. Measurements are only updated "
+            "again after a sufficiently long pause in polling.",
         ),
         (
             "translations/de.json",
-            "6 bis 60 ganze Minuten (Standard: 15).",
-            "Eine ganze Zahl zwischen 6 und 60 eingeben.",
-            "vorübergehend zu Synchronisationsproblemen",
+            "6 bis 1.440 ganze Minuten (Standard: 30).",
+            "Eine ganze Zahl zwischen 6 und 1.440 eingeben.",
+            "Bei Abrufintervallen unter 30 Minuten oder gleichzeitiger Nutzung "
+            "der Integration und der Grünbeck-App kann die Grünbeck-Cloud "
+            "veraltete Messwerte liefern. Die Messwerte werden erst nach einer "
+            "ausreichend langen Abrufpause wieder aktualisiert.",
         ),
     ],
 )
@@ -41,7 +50,7 @@ def test_poll_interval_warning(
     assert init["data_description"]["poll_minutes"] == interval
     assert options["error"]["invalid_poll_minutes"] == error
     assert "poll_minutes" not in data["selector"]
-    assert warning in description
+    assert description == warning
     assert "Grünbeck" in description
 
     modes = data["selector"]["communication_mode"]["options"]

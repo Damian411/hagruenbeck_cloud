@@ -16,9 +16,9 @@ CONF_HTTP_ONLY: Final = "http_only"
 CONF_POLL_MINUTES: Final = "poll_minutes"
 # Legacy option: retained in stored settings, no longer controls cleanup.
 CONF_REALTIME_OFF_PROBE: Final = "realtime_off_probe"
-DEFAULT_POLL_MINUTES: Final = 15
+DEFAULT_POLL_MINUTES: Final = 30
 MIN_POLL_MINUTES: Final = 6
-MAX_POLL_MINUTES: Final = 60
+MAX_POLL_MINUTES: Final = 1440
 
 
 def parse_poll_minutes(value: object) -> int | None:
@@ -36,7 +36,7 @@ def parse_poll_minutes(value: object) -> int | None:
 
 
 def resolve_poll_minutes(value: object) -> int:
-    """Return a supported interval or the 15-minute default."""
+    """Return a supported interval or the 30-minute default."""
     return parse_poll_minutes(value) or DEFAULT_POLL_MINUTES
 
 

@@ -40,18 +40,18 @@
     "step": {
       "init": {
         "title": "Grünbeck communication",
-        "description": "Using the integration and the Grünbeck app at the same time may cause temporary synchronization issues.",
+        "description": "Polling intervals below 30 minutes or simultaneous use of the integration and the Grünbeck app may cause the Grünbeck Cloud to return outdated measurement data. Measurements are only updated again after a sufficiently long pause in polling.",
         "data": {
           "communication_mode": "Communication mode",
           "poll_minutes": "Polling interval"
         },
         "data_description": {
-          "poll_minutes": "6 to 60 whole minutes (default: 15)."
+          "poll_minutes": "6 to 1,440 whole minutes (default: 30)."
         }
       }
     },
     "error": {
-      "invalid_poll_minutes": "Enter a whole number between 6 and 60."
+      "invalid_poll_minutes": "Enter a whole number between 6 and 1,440."
     }
   },
   "entity": {
