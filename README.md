@@ -276,7 +276,7 @@ In HTTP + WebSocket, the 16 supported refresh fields come from the current poll 
 
 On a softliQ:SE21 configured for 20 °dH inlet and 7 °dH outlet hardness, the independent meter rose by about 59 L while `hwaterusage0` rose by 38. Ideal blending with a zero-hardness exchanger outlet predicts 59 × (20 − 7) / 20 = 38.35 L through the exchanger. On 16 December 2026 at 16:29 CET, the meter showed 474 L for the day and the refresh reported 327 L and 118 g. At 20 °dH, 327 × 20 × 0.017848 gives about 116.7 g of calcium carbonate equivalent. These checks support the interpretation. The exact reset time and behavior on other models still need verification. The integration does not estimate missing readings or calculate blended consumption.
 
-The four remaining refresh diagnostics (`maverage`, `mstddev`, `mcountregservice` and `mregpercent1`) retain raw values without units or statistics classes. Identifier-like metadata and the default IoT timestamp are excluded.
+The four remaining refresh diagnostics (`maverage`, `mstddev`, `mcountregservice` and `mregpercent1`) retain raw values without units or statistics classes. The `mcountregservice` and `mregpercent1` sensors are disabled by default for newly registered entities and can be enabled manually. Existing registry choices are preserved. Identifier-like metadata and the default IoT timestamp are excluded.
 
 ## Corrected sensor units (all device series)
 

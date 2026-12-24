@@ -306,12 +306,14 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="refresh_mcountregservice",
         translation_key="refresh_mcountregservice",
+        entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.additional_measurements.refresh_mcountregservice,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_mregpercent1",
         translation_key="refresh_mregpercent1",
+        entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.additional_measurements.refresh_mregpercent1,
     ),
