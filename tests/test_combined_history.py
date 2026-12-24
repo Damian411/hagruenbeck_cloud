@@ -137,19 +137,41 @@ async def test_daily_schedule_and_dst(
 
 
 @pytest.mark.asyncio
-async def test_delayed_yesterday(coordinator: Mock) -> None:
-    """Do not wait another day when the endpoint has not published yesterday."""
+@pytest.mark.parametrize("poll_minutes", [6, 15, 30, 60, 1440])
+async def test_delayed_yesterday(
+    coordinator: Mock, monkeypatch: pytest.MonkeyPatch, poll_minutes: int
+) -> None:
+    """Retry at each regular poll, then wait until local midnight."""
+    coordinator._poll_interval = timedelta(minutes=poll_minutes)
     api = coordinator.api
     today = date(2026, 12, 22)
+    # Keep the clock on the same local date for the missing-day retry.
+    # A 24-hour interval normally crosses midnight; test the due decision
+    # directly here, with date rollover covered by the dedicated DST test.
+    local_now = datetime(2026, 12, 22, 1, tzinfo=ZoneInfo("Europe/Berlin"))
+    monkeypatch.setattr(cloud.dt_util, "now", lambda: local_now)
+    start = 100.0
+    interval = coordinator._poll_interval.total_seconds()
+    # A fixed-cadence poll may start slightly early.
+    second = start + interval - 0.5
+    third = second + interval
+    monkeypatch.setattr(cloud, "monotonic", lambda: third)
     api.get_device_history_values.return_value = _payload(date(2026, 12, 20))
-    await _refresh(coordinator, 100, today)
-    assert coordinator._next_history_refresh == {"water": 3700, "salt": 3700}
-    await _refresh(coordinator, 1000, today)
-    api.get_device_history_values.assert_awaited_once()
-    api.get_device_history_values.return_value = _payload(date(2026, 12, 21))
-    await _refresh(coordinator, 3700, today)
+    await _refresh(coordinator, start, today)
+    assert coordinator._next_history_refresh == {"water": start, "salt": start}
+    await _refresh(coordinator, second, today)
     assert api.get_device_history_values.await_count == 2
+    assert coordinator._next_history_refresh == {"water": second, "salt": second}
+    api.get_device_history_values.return_value = _payload(date(2026, 12, 21))
+    await _refresh(coordinator, third, today)
+    assert api.get_device_history_values.await_count == 3
     assert api.device.water == [DailyUsageEntry(23, date(2026, 12, 21))]
+    midnight = third + 23 * 60 * 60
+    assert coordinator._next_history_refresh == {"water": midnight, "salt": midnight}
+    await _refresh(coordinator, midnight - 1, today)
+    assert api.get_device_history_values.await_count == 3
+    api.get_device_water_measurements.assert_not_awaited()
+    api.get_device_salt_measurements.assert_not_awaited()
 
 
 @pytest.mark.asyncio
