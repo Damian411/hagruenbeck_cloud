@@ -1153,8 +1153,8 @@ class Device:
     name: str
     register: bool
 
-    # Next Regeneration
-    _next_regeneration_raw: datetime.datetime | None = field(
+    # Scheduled Regeneration
+    _scheduled_regeneration_raw: datetime.datetime | None = field(
         default=None,
         metadata=json_config(
             field_name="nextRegeneration",
@@ -1166,7 +1166,7 @@ class Device:
             ),
         ),
     )
-    _next_regeneration_raw_se: datetime.datetime | None = field(
+    _scheduled_regeneration_raw_se: datetime.datetime | None = field(
         default=None,
         metadata=json_config(
             field_name="regMo1",
@@ -1418,15 +1418,15 @@ class Device:
         return False
 
     @property
-    def next_regeneration(self) -> datetime.datetime | None:
-        """Return next regeneration value."""
-        if self.is_softliq_se() and self._next_regeneration_raw_se is not None:
-            return self._next_regeneration_raw_se.replace(tzinfo=self.time_zone)
+    def scheduled_regeneration(self) -> datetime.datetime | None:
+        """Return the scheduled regeneration timestamp."""
+        if self.is_softliq_se() and self._scheduled_regeneration_raw_se is not None:
+            return self._scheduled_regeneration_raw_se.replace(tzinfo=self.time_zone)
 
-        if self._next_regeneration_raw is None:
+        if self._scheduled_regeneration_raw is None:
             return None
 
-        return self._next_regeneration_raw.replace(tzinfo=self.time_zone)
+        return self._scheduled_regeneration_raw.replace(tzinfo=self.time_zone)
 
     @property
     def startup(self) -> datetime.date | None:

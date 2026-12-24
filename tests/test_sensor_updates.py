@@ -1,5 +1,5 @@
 """Check corrected units and state classes across device series."""
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -70,6 +70,57 @@ def test_corrected_units_all_series(series: str) -> None:
             UnitOfMass.GRAMS
         )
         assert sensors[f"salt_consumption_{day}"].value_fn(device) is None
+
+
+@pytest.mark.parametrize(
+    ("series", "details", "expected_hour"),
+    [
+        (
+            DEVICE_SERIES["SOFTLIQSD"],
+            {"nextRegeneration": "2026-01-03T03:00:00"},
+            3,
+        ),
+        (
+            DEVICE_SERIES["SOFTLIQSE"],
+            {
+                "regMo1": "2026-01-03T03:00:00",
+                "nextRegeneration": "2026-01-03T06:00:00",
+            },
+            3,
+        ),
+        (
+            DEVICE_SERIES["SOFTLIQSE"],
+            {"nextRegeneration": "2026-01-03T06:00:00"},
+            6,
+        ),
+        (DEVICE_SERIES["SOFTLIQSE"], {}, None),
+    ],
+)
+def test_scheduled_regeneration(
+    series: str, details: dict[str, str], expected_hour: int | None
+) -> None:
+    """Expose the reported schedule unchanged, even after the scheduled time."""
+    device = Device(
+        type=121,
+        has_error=False,
+        id="test-device",
+        series=series,
+        serial_number="test-serial",
+        name="test",
+        register=False,
+    ).update_from_dict({"timeZone": "+0000", **details})
+    sensors = {item.key: item for item in SENSORS}
+    assert "next_regeneration" not in sensors
+    description = sensors["scheduled_regeneration"]
+    assert description.translation_key == "scheduled_regeneration"
+    assert description.device_class == SensorDeviceClass.TIMESTAMP
+    assert description.entity_category == EntityCategory.DIAGNOSTIC
+    expected = (
+        datetime(2026, 1, 3, expected_hour, tzinfo=UTC)
+        if expected_hour is not None
+        else None
+    )
+    assert description.value_fn(device) == expected
 
 
 def test_suggested_display_units_and_precision() -> None:

@@ -62,11 +62,11 @@ def _history_attributes(device: Device, kind: HistoryKind) -> Mapping[str, Any] 
 #
 SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
-        key="next_regeneration",
-        translation_key="next_regeneration",
+        key="scheduled_regeneration",
+        translation_key="scheduled_regeneration",
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda device: device.next_regeneration,
+        value_fn=lambda device: device.scheduled_regeneration,
     ),
     GruenbeckCloudEntityDescription(
         key="startup",
