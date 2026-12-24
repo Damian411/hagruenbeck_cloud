@@ -180,16 +180,20 @@ async def test_reauthentication(
 @pytest.mark.parametrize(
     ("options", "mode", "interval"),
     [
-        ({}, "websocket", 15),
-        ({CONF_HTTP_ONLY: True}, "http_only", 15),
+        ({}, "websocket", 30),
+        ({CONF_HTTP_ONLY: True}, "http_only", 30),
         ({CONF_POLL_MINUTES: "6"}, "websocket", 6),
         ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: 6}, "http_only", 6),
         ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: 15}, "http_only", 15),
+        ({CONF_POLL_MINUTES: 15}, "websocket", 15),
         ({CONF_HTTP_ONLY: False, CONF_POLL_MINUTES: "60"}, "websocket", 60),
+        ({CONF_POLL_MINUTES: "1440"}, "websocket", 1440),
+        ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: 1440}, "http_only", 1440),
+        ({CONF_POLL_MINUTES: 1441}, "websocket", 30),
         ({CONF_POLL_MINUTES: 23}, "websocket", 23),
         ({CONF_POLL_MINUTES: 23.0}, "websocket", 23),
-        ({CONF_POLL_MINUTES: "invalid"}, "websocket", 15),
-        ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: "invalid"}, "http_only", 15),
+        ({CONF_POLL_MINUTES: "invalid"}, "websocket", 30),
+        ({CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: "invalid"}, "http_only", 30),
     ],
 )
 async def test_options_form(options: dict[str, Any], mode: str, interval: int) -> None:
@@ -211,7 +215,7 @@ async def test_options_form(options: dict[str, Any], mode: str, interval: int) -
     assert mode_config["mode"] == "list"
     interval_config = selectors[CONF_POLL_MINUTES].config
     assert interval_config["min"] == 6
-    assert interval_config["max"] == 60
+    assert interval_config["max"] == 1440
     assert interval_config["step"] == 1
     assert interval_config["mode"] == "box"
     assert interval_config["unit_of_measurement"] == "min"
@@ -219,7 +223,7 @@ async def test_options_form(options: dict[str, Any], mode: str, interval: int) -
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["websocket", "http_only"])
-@pytest.mark.parametrize("minutes", range(6, 61))
+@pytest.mark.parametrize("minutes", [*range(6, 61), 61, 120, 720, 1439, 1440])
 async def test_options_preserve_existing_settings(mode: str, minutes: int) -> None:
     """Persist only the chosen mode and interval; keep unrelated settings."""
     original = {CONF_HTTP_ONLY: mode != "http_only", CONF_ALARM_NOTIFICATIONS: True}
@@ -236,11 +240,12 @@ async def test_options_preserve_existing_settings(mode: str, minutes: int) -> No
         CONF_ALARM_NOTIFICATIONS: True,
     }
     assert flow._entry.options == original
-    assert type(result["data"][CONF_POLL_MINUTES]) is int
+    assert isinstance(result["data"][CONF_POLL_MINUTES], int)
+    assert not isinstance(result["data"][CONF_POLL_MINUTES], bool)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("minutes", [5, 61, 10.5, "invalid", None])
+@pytest.mark.parametrize("minutes", [5, 1441, 10.5, "invalid", None])
 async def test_invalid_poll_interval(minutes: object) -> None:
     """Reject invalid submissions without changing stored options."""
     original = {CONF_HTTP_ONLY: True, CONF_POLL_MINUTES: "15"}

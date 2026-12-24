@@ -40,18 +40,18 @@
     "step": {
       "init": {
         "title": "Grünbeck-Kommunikation",
-        "description": "Bei gleichzeitiger Nutzung der Integration und der Grünbeck-App kann es vorübergehend zu Synchronisationsproblemen kommen.",
+        "description": "Bei Abrufintervallen unter 30 Minuten oder gleichzeitiger Nutzung der Integration und der Grünbeck-App kann die Grünbeck-Cloud veraltete Messwerte liefern. Die Messwerte werden erst nach einer ausreichend langen Abrufpause wieder aktualisiert.",
         "data": {
           "communication_mode": "Kommunikationsmodus",
           "poll_minutes": "Abrufintervall"
         },
         "data_description": {
-          "poll_minutes": "6 bis 60 ganze Minuten (Standard: 15)."
+          "poll_minutes": "6 bis 1.440 ganze Minuten (Standard: 30)."
         }
       }
     },
     "error": {
-      "invalid_poll_minutes": "Eine ganze Zahl zwischen 6 und 60 eingeben."
+      "invalid_poll_minutes": "Eine ganze Zahl zwischen 6 und 1.440 eingeben."
     }
   },
   "services": {
