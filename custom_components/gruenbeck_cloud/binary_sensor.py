@@ -97,7 +97,9 @@ def _async_migrate_salt_supply_entity(
         return
     new_unique_id = f"{serial_number}_salt_supply_sufficient"
     if registry.async_get_entity_id("binary_sensor", DOMAIN, new_unique_id) is not None:
-        _LOGGER.warning("Cannot migrate salt supply entity: new unique ID already exists")
+        _LOGGER.warning(
+            "Cannot migrate salt supply entity: new unique ID already exists"
+        )
         return
 
     # Preserve the device prefix, language, and any numeric disambiguation suffix.

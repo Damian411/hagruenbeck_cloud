@@ -240,6 +240,7 @@ async def test_salt_supply_registry_migration(
     registry.async_get_entity_id.side_effect = (
         lambda _domain, _platform, unique_id: by_unique_id.get(unique_id)
     )
+
     def get_entry(entity_id: str) -> Mock | None:
         if entity_id == old_id:
             return registered
@@ -277,7 +278,9 @@ async def test_salt_supply_registry_migration(
     registry.async_update_entity.assert_not_called()
 
 
-@pytest.mark.parametrize("reason", ["new_unique_id_exists", "other_config_entry", "fresh"])
+@pytest.mark.parametrize(
+    "reason", ["new_unique_id_exists", "other_config_entry", "fresh"]
+)
 def test_salt_supply_migration_skips_unowned_entries(
     reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
