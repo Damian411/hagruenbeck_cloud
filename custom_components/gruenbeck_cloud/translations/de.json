@@ -198,8 +198,8 @@
       "salt_supply_low": {
         "name": "Salzvorrat gering"
       },
-      "salt_range_flag": {
-        "name": "Salzvorratsflag (Rohwert)"
+      "salt_supply_sufficient": {
+        "name": "Salzvorrat ausreichend"
       }
     },
     "text": {
@@ -485,7 +485,7 @@
         "name": "Hygieneintervall (Rohwert)"
       },
       "regeneration_trigger_code": {
-        "name": "Regenerationsauslöser (Code)",
+        "name": "Regenerationsauslöser",
         "state": {
           "0": "Keine Regeneration",
           "1": "Manuelle Regeneration (Boost)",

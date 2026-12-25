@@ -11,7 +11,13 @@ def test_trigger_labels() -> None:
     root = Path(__file__).resolve().parents[1] / "custom_components" / "gruenbeck_cloud"
     for filename in ("strings.json", "translations/en.json", "translations/de.json"):
         data = json.loads((root / filename).read_text(encoding="utf-8"))
-        labels = data["entity"]["sensor"]["regeneration_trigger_code"]["state"]
+        trigger = data["entity"]["sensor"]["regeneration_trigger_code"]
+        assert trigger["name"] == (
+            "Regenerationsauslöser"
+            if filename.endswith("de.json")
+            else "Regeneration trigger"
+        )
+        labels = trigger["state"]
         assert set(labels) == {"0", "1", "6", "9"}
         assert all(labels.values())
         # Code 6 was observed during automatic regeneration on a softliQ:SE21.
