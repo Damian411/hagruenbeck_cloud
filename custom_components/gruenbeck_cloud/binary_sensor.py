@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import logging
+import re
 from typing import Any, cast
 
 from dataclasses_json import DataClassJsonMixin
@@ -16,6 +17,7 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.models import Device, DeviceError
@@ -71,12 +73,65 @@ BINARY_SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         value_fn=has_salt_supply_low,
     ),
     GruenbeckCloudEntityDescription(
-        key="salt_range_flag",
-        translation_key="salt_range_flag",
+        key="salt_supply_sufficient",
+        translation_key="salt_supply_sufficient",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.additional_measurements.salt_range_flag,
     ),
 )
+
+
+@callback
+def _async_migrate_salt_supply_entity(
+    hass: HomeAssistant, config_entry: config_entries.ConfigEntry, serial_number: str
+) -> None:
+    """Migrate the existing salt flag without replacing its registry entry."""
+    registry = er.async_get(hass)
+    old_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{serial_number}_salt_range_flag"
+    )
+    if old_id is None:
+        return
+    entry = registry.async_get(old_id)
+    if entry is None or entry.config_entry_id != config_entry.entry_id:
+        return
+    new_unique_id = f"{serial_number}_salt_supply_sufficient"
+    if registry.async_get_entity_id("binary_sensor", DOMAIN, new_unique_id) is not None:
+        _LOGGER.warning(
+            "Cannot migrate salt supply entity: new unique ID already exists"
+        )
+        return
+
+    # Preserve the device prefix, language, and any numeric disambiguation suffix.
+    # Do not overwrite an independently customized entity ID.
+    new_id = old_id
+    for old_suffix, new_suffix in (
+        ("salt_supply_flag_raw", "salt_supply_sufficient"),
+        ("salt_range_flag", "salt_supply_sufficient"),
+        ("salzvorratsflag_rohwert", "salzvorrat_ausreichend"),
+    ):
+        candidate = re.sub(
+            rf"([._]){old_suffix}(_[0-9]+)?$",
+            rf"\g<1>{new_suffix}\g<2>",
+            old_id,
+        )
+        if candidate != old_id:
+            if registry.async_get(candidate) is None and hass.states.async_available(
+                candidate
+            ):
+                new_id = candidate
+            else:
+                _LOGGER.warning(
+                    "Keeping existing salt supply entity ID because the new ID is in use"
+                )
+            break
+
+    if new_id != old_id:
+        registry.async_update_entity(
+            old_id, new_unique_id=new_unique_id, new_entity_id=new_id
+        )
+    else:
+        registry.async_update_entity(old_id, new_unique_id=new_unique_id)
 
 
 async def async_setup_entry(
@@ -86,6 +141,9 @@ async def async_setup_entry(
 ) -> None:
     """Set up the binary sensor platform."""
     coordinator: GruenbeckCloudCoordinator = hass.data[DOMAIN][config_entry.entry_id]
+    _async_migrate_salt_supply_entity(
+        hass, config_entry, coordinator.data.serial_number
+    )
     add_entities(
         GruenbeckCloudBinarySensorEntity(coordinator, description)
         for description in BINARY_SENSORS

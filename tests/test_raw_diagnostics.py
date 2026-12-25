@@ -1,10 +1,11 @@
 """Regression tests for additional raw cloud diagnostic entities."""
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from custom_components.gruenbeck_cloud import binary_sensor
 from custom_components.gruenbeck_cloud.api import PyGruenbeckCloud
 from custom_components.gruenbeck_cloud.api.const import (
     API_GET_MG_INFOS_ENDPOINT_PARAMETERS,
@@ -15,6 +16,7 @@ from custom_components.gruenbeck_cloud.api.const import (
 from custom_components.gruenbeck_cloud.api.measurements import ExtraMeasurements
 from custom_components.gruenbeck_cloud.api.models import Device
 from custom_components.gruenbeck_cloud.binary_sensor import BINARY_SENSORS
+from custom_components.gruenbeck_cloud.const import DOMAIN
 from custom_components.gruenbeck_cloud.coordinator import _GruenbeckCloudApi
 from custom_components.gruenbeck_cloud.sensor import SENSORS
 from homeassistant.components.sensor import SensorDeviceClass
@@ -55,7 +57,9 @@ def test_diagnostic_entities(device: Device) -> None:
     ):
         description = sensors[key]
         assert description.value_fn(updated) == value
-        assert description.entity_registry_enabled_default is True
+        assert description.entity_registry_enabled_default is (
+            key != "regeneration_percentage_2"
+        )
         assert description.entity_category == EntityCategory.DIAGNOSTIC
         assert description.translation_key == key
         if key == "inspection_parameter":
@@ -66,8 +70,13 @@ def test_diagnostic_entities(device: Device) -> None:
             assert description.device_class is None
         assert description.state_class is None
     flags = {item.key: item for item in BINARY_SENSORS}
-    flag = flags["salt_range_flag"]
+    flag = flags["salt_supply_sufficient"]
+    assert flag.translation_key == "salt_supply_sufficient"
     assert flag.value_fn(updated) is False
+    updated.update_from_http_response({"msaltrange": True})
+    assert flag.value_fn(updated) is True
+    updated.update_from_http_response({"msaltrange": None})
+    assert flag.value_fn(updated) is None
     assert flag.entity_registry_enabled_default is True
     assert flag.device_class is None
     assert flag.entity_category == EntityCategory.DIAGNOSTIC
@@ -178,3 +187,115 @@ async def test_parameter_request_capture(
     assert result is device
     assert device.additional_measurements.inspection_parameter == 180
     assert device.additional_measurements.hygiene_interval_parameter == 24
+
+
+@pytest.mark.parametrize(
+    ("resource", "name"),
+    [
+        ("strings.json", "Salt supply sufficient"),
+        ("translations/en.json", "Salt supply sufficient"),
+        ("translations/de.json", "Salzvorrat ausreichend"),
+    ],
+)
+def test_salt_supply_translation(resource: str, name: str) -> None:
+    """Expose the new name and remove the old translation key."""
+    root = Path(__file__).resolve().parents[1] / "custom_components" / "gruenbeck_cloud"
+    data = json.loads((root / resource).read_text(encoding="utf-8"))
+    descriptions = data["entity"]["binary_sensor"]
+    assert descriptions["salt_supply_sufficient"]["name"] == name
+    assert "salt_range_flag" not in descriptions
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("old_id", "new_id"),
+    [
+        (
+            "binary_sensor.softliq_salzvorratsflag_rohwert",
+            "binary_sensor.softliq_salzvorrat_ausreichend",
+        ),
+        (
+            "binary_sensor.softliq_salt_supply_flag_raw_2",
+            "binary_sensor.softliq_salt_supply_sufficient_2",
+        ),
+        ("binary_sensor.salt_supply_flag_raw", "binary_sensor.salt_supply_sufficient"),
+        (
+            "binary_sensor.softliq_salt_range_flag",
+            "binary_sensor.softliq_salt_supply_sufficient",
+        ),
+        ("binary_sensor.my_custom_salt", "binary_sensor.my_custom_salt"),
+    ],
+)
+@pytest.mark.parametrize("collision", [None, "registry", "state"])
+async def test_salt_supply_registry_migration(
+    old_id: str, new_id: str, collision: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migrate once before adding entities, without deleting registry settings."""
+    entry = Mock(entry_id="entry")
+    old_unique_id = "serial_salt_range_flag"
+    new_unique_id = "serial_salt_supply_sufficient"
+    registered = Mock(config_entry_id=entry.entry_id, unique_id=old_unique_id)
+    registry = Mock()
+    by_unique_id = {old_unique_id: old_id}
+    registry.async_get_entity_id.side_effect = (
+        lambda _domain, _platform, unique_id: by_unique_id.get(unique_id)
+    )
+
+    def get_entry(entity_id: str) -> Mock | None:
+        if entity_id == old_id:
+            return registered
+        if collision == "registry":
+            return Mock()
+        return None
+
+    registry.async_get.side_effect = get_entry
+
+    def update(entity_id: str, **changes: str) -> None:
+        assert entity_id == old_id
+        by_unique_id.pop(old_unique_id)
+        by_unique_id[changes["new_unique_id"]] = changes.get("new_entity_id", old_id)
+
+    registry.async_update_entity.side_effect = update
+    monkeypatch.setattr(binary_sensor.er, "async_get", Mock(return_value=registry))
+    coordinator = Mock(data=Mock(serial_number="serial"))
+    hass = Mock(data={DOMAIN: {"entry": coordinator}})
+    hass.states.async_available.return_value = collision != "state"
+    add_entities = Mock()
+
+    await binary_sensor.async_setup_entry(hass, entry, add_entities)
+    changes = {"new_unique_id": new_unique_id}
+    if not collision and new_id != old_id:
+        changes["new_entity_id"] = new_id
+    registry.async_update_entity.assert_called_once_with(old_id, **changes)
+    registry.async_remove.assert_not_called()
+    entities = list(add_entities.call_args.args[0])
+    assert sum(entity.unique_id == new_unique_id for entity in entities) == 1
+    assert all(entity.unique_id != old_unique_id for entity in entities)
+    assert any(entity.unique_id == "serial_salt_supply_low" for entity in entities)
+
+    registry.reset_mock()
+    await binary_sensor.async_setup_entry(hass, entry, add_entities)
+    registry.async_update_entity.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "reason", ["new_unique_id_exists", "other_config_entry", "fresh"]
+)
+def test_salt_supply_migration_skips_unowned_entries(
+    reason: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Avoid overwriting a registry entry owned by another device or migration."""
+    registry = Mock()
+    registry.async_get_entity_id.side_effect = [
+        None if reason == "fresh" else "binary_sensor.old",
+        "binary_sensor.new" if reason == "new_unique_id_exists" else None,
+    ]
+    registry.async_get.return_value = Mock(
+        config_entry_id="other" if reason == "other_config_entry" else "entry"
+    )
+    monkeypatch.setattr(binary_sensor.er, "async_get", Mock(return_value=registry))
+    binary_sensor._async_migrate_salt_supply_entity(
+        Mock(), Mock(entry_id="entry"), "serial"
+    )
+    registry.async_update_entity.assert_not_called()
+    registry.async_remove.assert_not_called()

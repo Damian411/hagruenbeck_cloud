@@ -233,7 +233,7 @@ async def test_parameter_write_notifies_dependent_sensor_without_reporting_cache
 
     binary = GruenbeckCloudBinarySensorEntity(
         cast(GruenbeckCloudCoordinator, coordinator),
-        next(item for item in BINARY_SENSORS if item.key == "salt_range_flag"),
+        next(item for item in BINARY_SENSORS if item.key == "salt_supply_sufficient"),
     )
     binary_write = Mock()
     monkeypatch.setattr(binary, "async_write_ha_state", binary_write)

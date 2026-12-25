@@ -100,8 +100,8 @@
       "salt_supply_low": {
         "name": "Salt supply low"
       },
-      "salt_range_flag": {
-        "name": "Salt supply flag (raw)"
+      "salt_supply_sufficient": {
+        "name": "Salt supply sufficient"
       }
     },
     "number": {
@@ -353,7 +353,7 @@
         "name": "Hygiene interval (raw)"
       },
       "regeneration_trigger_code": {
-        "name": "Regeneration trigger (code)",
+        "name": "Regeneration trigger",
         "state": {
           "0": "No regeneration",
           "1": "Manual regeneration (Boost)",

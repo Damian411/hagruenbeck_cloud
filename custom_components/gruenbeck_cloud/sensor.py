@@ -225,6 +225,7 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
         key="regeneration_percentage_2",
         translation_key="regeneration_percentage_2",
         entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
         value_fn=lambda device: device.additional_measurements.regeneration_percentage_2,
     ),
     GruenbeckCloudEntityDescription(
