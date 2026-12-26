@@ -9,6 +9,16 @@ NAME: Final = "Grünbeck Cloud"
 COORDINATOR: Final = "coordinator"
 MANUFACTURER: Final = "Grünbeck Wasseraufbereitung GmbH"
 
+WEEKDAYS: Final = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+
 # Configuration parameter
 CONF_DEVICE_ID: Final = "device_id"
 # Retain the stored key for the renamed HTTP + Realtime mode.

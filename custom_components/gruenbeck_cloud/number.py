@@ -24,7 +24,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.models import Device
-from .const import DOMAIN, UNIT_OF_DH, UNIT_OF_L_IMP, UNIT_OF_M3_X_DH, UNIT_OF_MA_MIN
+from .const import (
+    DOMAIN,
+    UNIT_OF_DH,
+    UNIT_OF_L_IMP,
+    UNIT_OF_M3_X_DH,
+    UNIT_OF_MA_MIN,
+    WEEKDAYS,
+)
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
 
@@ -37,6 +44,22 @@ class GruenbeckCloudEntityDescription(NumberEntityDescription):
     value_fn: Callable[[Device], float | None]
     update_fn: Callable[[Device, float], dict[str, float] | None] = (
         lambda device, value: None
+    )
+
+
+def _capacity_figure_description(day: str) -> GruenbeckCloudEntityDescription:
+    """Describe the configured capacity figure for the specified weekday."""
+    key = f"capacity_figure_{day}"
+    return GruenbeckCloudEntityDescription(
+        key=key,
+        translation_key=key,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        native_unit_of_measurement=UNIT_OF_M3_X_DH,
+        mode=NumberMode.BOX,
+        value_fn=lambda device: getattr(device.parameters, key),
+        # We get currently a 500 error from API if we try to change it
+        update_fn=lambda device, value: {key: value},
     )
 
 
@@ -240,83 +263,7 @@ NUMBERS: tuple[GruenbeckCloudEntityDescription, ...] = (
         update_fn=lambda device, value: {"regeneration_water_meter_pulse_rate": value},
     ),
     # Capacity figure [m³x°dH]
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_monday",
-        translation_key="capacity_figure_monday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_monday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_monday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_tuesday",
-        translation_key="capacity_figure_tuesday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_tuesday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_tuesday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_wednesday",
-        translation_key="capacity_figure_wednesday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_wednesday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_wednesday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_thursday",
-        translation_key="capacity_figure_thursday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_thursday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_thursday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_friday",
-        translation_key="capacity_figure_friday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_friday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_friday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_saturday",
-        translation_key="capacity_figure_saturday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_saturday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_saturday": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="capacity_figure_sunday",
-        translation_key="capacity_figure_sunday",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        native_unit_of_measurement=UNIT_OF_M3_X_DH,
-        mode=NumberMode.BOX,
-        value_fn=lambda device: device.parameters.capacity_figure_sunday,
-        # We get currently a 500 error from API if we try to change it
-        update_fn=lambda device, value: {"capacity_figure_sunday": value},
-    ),
+    *(_capacity_figure_description(day) for day in WEEKDAYS),
     # Nominal flow rate [m³/h]
     GruenbeckCloudEntityDescription(
         key="nominal_flow_rate",
