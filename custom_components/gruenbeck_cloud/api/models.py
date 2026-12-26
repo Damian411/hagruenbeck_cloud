@@ -128,22 +128,46 @@ class DailyUsageEntry:
     )
 
 
+def _api_field(alias: str) -> Any:
+    """Declare an optional API field with its existing wire name."""
+    # The returned Field is used directly in a dataclass declaration.
+    # pylint: disable-next=invalid-field-call
+    return field(default=None, metadata=json_config(field_name=alias))
+
+
+def _regeneration_time_field(alias: str) -> Any:
+    """Declare a regeneration time slot using the existing API time codec."""
+    # The returned Field is used directly in a dataclass declaration.
+    # pylint: disable-next=invalid-field-call
+    return field(
+        default=None,
+        metadata=json_config(
+            field_name=alias,
+            encoder=lambda value: (
+                value.strftime("%H:%M")
+                if value is not None and value != "--:--"
+                else None
+            ),
+            decoder=lambda value: (
+                datetime.datetime.strptime(value, "%H:%M").time()
+                if value is not None and value != "--:--"
+                else None
+            ),
+            mm_field=mm_fields.Date(format="%H:%M"),
+        ),
+    )
+
+
 @dataclass_json
 @dataclass
 class DeviceParameters:
     """Object holding Device Parameters."""
 
     # Daylight saving time
-    dlst: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pdlstauto"),
-    )
+    dlst: bool | None = _api_field("pdlstauto")
 
     # Audio signal on error
-    buzzer: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pbuzzer"),
-    )
+    buzzer: bool | None = _api_field("pbuzzer")
     # Audio signal release from [hh:mm]
     buzzer_from: datetime.time | None = field(
         default=None,
@@ -176,14 +200,8 @@ class DeviceParameters:
     )
 
     # Notifications
-    push_notification: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pallowpushnotification"),
-    )
-    email_notification: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pallowemail"),
-    )
+    push_notification: bool | None = _api_field("pallowpushnotification")
+    email_notification: bool | None = _api_field("pallowemail")
 
     # Water settings
     water_hardness_unit: int | None = field(
@@ -195,14 +213,8 @@ class DeviceParameters:
             ),
         ),
     )
-    raw_water_hardness: int | None = field(
-        default=None,
-        metadata=json_config(field_name="prawhard"),
-    )
-    soft_water_hardness: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetsoft"),
-    )
+    raw_water_hardness: int | None = _api_field("prawhard")
+    soft_water_hardness: int | None = _api_field("psetsoft")
 
     # Working mode
     mode: int | None = field(
@@ -291,435 +303,114 @@ class DeviceParameters:
         ),
     )
 
-    regeneration_time_monday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregmo1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_monday_1: datetime.time | None = _regeneration_time_field(
+        "pregmo1"
     )
 
-    regeneration_time_monday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregmo2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_monday_2: datetime.time | None = _regeneration_time_field(
+        "pregmo2"
     )
 
-    regeneration_time_monday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregmo3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_monday_3: datetime.time | None = _regeneration_time_field(
+        "pregmo3"
     )
 
-    regeneration_time_tuesday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregtu1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_tuesday_1: datetime.time | None = _regeneration_time_field(
+        "pregtu1"
     )
 
-    regeneration_time_tuesday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregtu2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_tuesday_2: datetime.time | None = _regeneration_time_field(
+        "pregtu2"
     )
 
-    regeneration_time_tuesday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregtu3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_tuesday_3: datetime.time | None = _regeneration_time_field(
+        "pregtu3"
     )
 
-    regeneration_time_wednesday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregwe1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_wednesday_1: datetime.time | None = _regeneration_time_field(
+        "pregwe1"
     )
 
-    regeneration_time_wednesday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregwe2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_wednesday_2: datetime.time | None = _regeneration_time_field(
+        "pregwe2"
     )
 
-    regeneration_time_wednesday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregwe3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_wednesday_3: datetime.time | None = _regeneration_time_field(
+        "pregwe3"
     )
 
-    regeneration_time_thursday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregth1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_thursday_1: datetime.time | None = _regeneration_time_field(
+        "pregth1"
     )
 
-    regeneration_time_thursday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregth2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_thursday_2: datetime.time | None = _regeneration_time_field(
+        "pregth2"
     )
 
-    regeneration_time_thursday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregth3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_thursday_3: datetime.time | None = _regeneration_time_field(
+        "pregth3"
     )
 
-    regeneration_time_friday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregfr1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_friday_1: datetime.time | None = _regeneration_time_field(
+        "pregfr1"
     )
 
-    regeneration_time_friday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregfr2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_friday_2: datetime.time | None = _regeneration_time_field(
+        "pregfr2"
     )
 
-    regeneration_time_friday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregfr3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_friday_3: datetime.time | None = _regeneration_time_field(
+        "pregfr3"
     )
     # regeneration_time_saturday_1: str | None = field(
     #     default=None,
     #     metadata=json_config(field_name="pregsa1"),
     # )  # datetime.time | None = None
-    regeneration_time_saturday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsa1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_saturday_1: datetime.time | None = _regeneration_time_field(
+        "pregsa1"
     )
 
-    regeneration_time_saturday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsa2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_saturday_2: datetime.time | None = _regeneration_time_field(
+        "pregsa2"
     )
 
-    regeneration_time_saturday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsa3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_saturday_3: datetime.time | None = _regeneration_time_field(
+        "pregsa3"
     )
 
-    regeneration_time_sunday_1: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsu1",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_sunday_1: datetime.time | None = _regeneration_time_field(
+        "pregsu1"
     )
 
-    regeneration_time_sunday_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsu2",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_sunday_2: datetime.time | None = _regeneration_time_field(
+        "pregsu2"
     )
 
-    regeneration_time_sunday_3: datetime.time | None = field(
-        default=None,
-        metadata=json_config(
-            field_name="pregsu3",
-            encoder=lambda value: (
-                value.strftime("%H:%M")
-                if value is not None and value != "--:--"
-                else None
-            ),
-            decoder=lambda value: (
-                datetime.datetime.strptime(value, "%H:%M").time()
-                if value is not None and value != "--:--"
-                else None
-            ),
-            mm_field=mm_fields.Date(format="%H:%M"),
-        ),
+    regeneration_time_sunday_3: datetime.time | None = _regeneration_time_field(
+        "pregsu3"
     )
 
     # Maintenance information [days]
-    maintenance_interval: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmaintint"),
-    )
+    maintenance_interval: int | None = _api_field("pmaintint")
     # Installer information
-    installer_name: str | None = field(
-        default=None,
-        metadata=json_config(field_name="pname"),
-    )
-    installer_phone: str | None = field(
-        default=None,
-        metadata=json_config(field_name="ptelnr"),
-    )
-    installer_email: str | None = field(
-        default=None,
-        metadata=json_config(field_name="pmailadress"),
-    )
+    installer_name: str | None = _api_field("pname")
+    installer_phone: str | None = _api_field("ptelnr")
+    installer_email: str | None = _api_field("pmailadress")
 
     # Get date/time automatically (NTP)
-    ntp_sync: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pntpsync"),
-    )
+    ntp_sync: bool | None = _api_field("pntpsync")
 
     # Function fault signal contact
-    fault_signal_contact: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pcfcontact"),
-    )
+    fault_signal_contact: bool | None = _api_field("pcfcontact")
 
     # KNX connection
-    knx: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pknx"),
-    )
+    knx: bool | None = _api_field("pknx")
 
     # Monitoring of nominal flow
-    nominal_flow_monitoring: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pmonflow"),
-    )
+    nominal_flow_monitoring: bool | None = _api_field("pmonflow")
 
     # Disinfection monitoring
-    disinfection_monitoring: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pmondisinf"),
-    )
+    disinfection_monitoring: bool | None = _api_field("pmondisinf")
 
     # Illuminated LED ring mode
     led_ring_mode: int | None = field(
@@ -732,184 +423,88 @@ class DeviceParameters:
         ),
     )
     # Illuminated LED ring flashes for pre-alarm salt supply
-    led_ring_flash_on_signal: bool | None = field(
-        default=None,
-        metadata=json_config(field_name="pledatsaltpre"),
-    )
+    led_ring_flash_on_signal: bool | None = _api_field("pledatsaltpre")
     # LED ring Brightness [%]
-    led_ring_brightness: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pledbright"),
-    )
+    led_ring_brightness: int | None = _api_field("pledbright")
 
     # Residual capacity limit value [%]
-    residual_capacity_limit: int | None = field(
-        default=None,
-        metadata=json_config(field_name="prescaplimit"),
-    )
+    residual_capacity_limit: int | None = _api_field("prescaplimit")
 
     # Current setpoint [mA]
-    current_setpoint: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pcurrent"),
-    )
+    current_setpoint: int | None = _api_field("pcurrent")
 
     # Charge [mAmin]
-    charge: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pload"),
-    )
+    charge: int | None = _api_field("pload")
 
     # Interval of forced regeneration [days]
-    interval_forced_regeneration: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pforcedregdist"),
-    )
+    interval_forced_regeneration: int | None = _api_field("pforcedregdist")
 
     # End frequency regeneration valve [Hz]
-    end_frequency_regeneration_valve: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pfreqregvalve"),
-    )
+    end_frequency_regeneration_valve: int | None = _api_field("pfreqregvalve")
     # End frequency regeneration valve 2 [Hz]
-    end_frequency_regeneration_valve_2: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pfreqregvalve2"),
-    )
+    end_frequency_regeneration_valve_2: int | None = _api_field("pfreqregvalve2")
 
     # End frequency blending valve [Hz]
-    end_frequency_blending_valve: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pfreqblendvalve"),
-    )
+    end_frequency_blending_valve: int | None = _api_field("pfreqblendvalve")
 
     # Treatment volume [m³]
-    treatment_volume: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pvolume"),
-    )
+    treatment_volume: int | None = _api_field("pvolume")
 
     # Soft water meter pulse rate [l/Imp]
-    soft_water_meter_pulse_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="ppratesoftwater"),
-    )
+    soft_water_meter_pulse_rate: float | None = _api_field("ppratesoftwater")
 
     # Blending water meter pulse rate [l/Imp]
-    blending_water_meter_pulse_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pprateblending"),
-    )
+    blending_water_meter_pulse_rate: float | None = _api_field("pprateblending")
 
     # Regeneration water meter pulse rate [l/Imp]
-    regeneration_water_meter_pulse_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pprateregwater"),
-    )
+    regeneration_water_meter_pulse_rate: float | None = _api_field("pprateregwater")
 
     # Capacity figure Monday [m³x°dH]
-    capacity_figure_monday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapmo"),
-    )
+    capacity_figure_monday: int | None = _api_field("psetcapmo")
     # Capacity figure Tuesday [m³x°dH]
-    capacity_figure_tuesday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcaptu"),
-    )
+    capacity_figure_tuesday: int | None = _api_field("psetcaptu")
     # Capacity figure Wednesday [m³x°dH]
-    capacity_figure_wednesday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapwe"),
-    )
+    capacity_figure_wednesday: int | None = _api_field("psetcapwe")
     # Capacity figure Thursday [m³x°dH]
-    capacity_figure_thursday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapth"),
-    )
+    capacity_figure_thursday: int | None = _api_field("psetcapth")
     # Capacity figure Friday [m³x°dH]
-    capacity_figure_friday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapfr"),
-    )
+    capacity_figure_friday: int | None = _api_field("psetcapfr")
     # Capacity figure Saturday [m³x°dH]
-    capacity_figure_saturday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapsa"),
-    )
+    capacity_figure_saturday: int | None = _api_field("psetcapsa")
     # Capacity figure Sunday [m³x°dH]
-    capacity_figure_sunday: int | None = field(
-        default=None,
-        metadata=json_config(field_name="psetcapsu"),
-    )
+    capacity_figure_sunday: int | None = _api_field("psetcapsu")
 
     # Nominal flow rate [m³/h]
-    nominal_flow_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pnomflow"),
-    )
+    nominal_flow_rate: float | None = _api_field("pnomflow")
 
     # Regeneration monitoring time [min]
-    regeneration_monitoring_time: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmonregmeter"),
-    )
+    regeneration_monitoring_time: int | None = _api_field("pmonregmeter")
     # Salting monitoring time [min]
-    salting_monitoring_time: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmonsalting"),
-    )
+    salting_monitoring_time: int | None = _api_field("pmonsalting")
 
     # Slow rinse [min]
-    slow_rinse: float | None = field(
-        default=None,
-        metadata=json_config(field_name="prinsing"),
-    )
+    slow_rinse: float | None = _api_field("prinsing")
 
     # Backwash [l]
-    backwash: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pbackwash"),
-    )
+    backwash: int | None = _api_field("pbackwash")
 
     # Washing out [l]
-    washing_out: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pwashingout"),
-    )
+    washing_out: int | None = _api_field("pwashingout")
 
     # Minimum filling volume smallest cap [l]
-    minimum_filling_volume_smallest_cap: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pminvolmincap"),
-    )
+    minimum_filling_volume_smallest_cap: float | None = _api_field("pminvolmincap")
     # Maximum filling volume smallest cap [l]
-    maximum_filling_volume_smallest_cap: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pmaxvolmincap"),
-    )
+    maximum_filling_volume_smallest_cap: float | None = _api_field("pmaxvolmincap")
     # Minimum filling volume largest cap [l]
-    minimum_filling_volume_largest_cap: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pminvolmaxcap"),
-    )
+    minimum_filling_volume_largest_cap: float | None = _api_field("pminvolmaxcap")
     # Maximum filling volume largest cap [l]
-    maximum_filling_volume_largest_cap: float | None = field(
-        default=None,
-        metadata=json_config(field_name="pmaxvolmaxcap"),
-    )
+    maximum_filling_volume_largest_cap: float | None = _api_field("pmaxvolmaxcap")
 
     # Longest switch-on time chlorine cell [min]
-    longest_switch_on_time_chlorine_cell: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmaxdurdisinfect"),
-    )
+    longest_switch_on_time_chlorine_cell: int | None = _api_field("pmaxdurdisinfect")
 
     # Maximum remaining time regeneration [min]
-    maximum_remaining_time_regeneration: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmaxresdurreg"),
-    )
+    maximum_remaining_time_regeneration: int | None = _api_field("pmaxresdurreg")
 
     # Current language
     language: int | None = field(
@@ -923,44 +518,23 @@ class DeviceParameters:
     )
 
     # Programmable output function
-    programmable_output_function: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pprogout"),
-    )
+    programmable_output_function: int | None = _api_field("pprogout")
     # Programmable input function
-    programmable_input_function: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pprogin"),
-    )
+    programmable_input_function: int | None = _api_field("pprogin")
 
     # Reaction to power failure > 5 min
-    reaction_to_power_failure: int | None = field(
-        default=None,
-        metadata=json_config(field_name="ppowerfail"),
-    )
+    reaction_to_power_failure: int | None = _api_field("ppowerfail")
 
     # Activate/deactivate chlorine cell
-    chlorine_cell_mode: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmodedesinf"),
-    )
+    chlorine_cell_mode: int | None = _api_field("pmodedesinf")
 
     # Blending monitoring
-    blending_monitoring: int | None = field(
-        default=None,
-        metadata=json_config(field_name="pmonblend"),
-    )
+    blending_monitoring: int | None = _api_field("pmonblend")
 
     # System overloaded
-    system_overloaded: int | None = field(
-        default=None,
-        metadata=json_config(field_name="poverload"),
-    )
+    system_overloaded: int | None = _api_field("poverload")
     # Unknown Parameter
-    ppressurereg: int | None = field(
-        default=None,
-        metadata=json_config(field_name="ppressurereg"),
-    )
+    ppressurereg: int | None = _api_field("ppressurereg")
     # pdate: "[yyyy.mm.dd] Current date",
     # pclearerrmem: "Delete error memory",
     # pclearcntwater: "Reset water meter",
@@ -973,65 +547,29 @@ class DeviceRealtimeInfo:
     """Object holding WebSocket realtime Information."""
 
     # Soft water exchanger 1 [l]
-    soft_water_quantity: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mcountwater1"),
-    )
+    soft_water_quantity: int | None = _api_field("mcountwater1")
     # Soft water exchanger 2 [l]
-    soft_water_quantity_2: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mcountwater2"),
-    )
+    soft_water_quantity_2: int | None = _api_field("mcountwater2")
     # Regeneration counter
-    regeneration_counter: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mcountreg"),
-    )
+    regeneration_counter: int | None = _api_field("mcountreg")
     # Flow rate exchanger 1 [m³/h]
-    current_flow_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflow1"),
-    )
+    current_flow_rate: float | None = _api_field("mflow1")
     # Flow rate exchanger 2 [m³/h]
-    current_flow_rate_2: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflow2"),
-    )
+    current_flow_rate_2: float | None = _api_field("mflow2")
     # Soft water Exchanger 1 [m³]
-    remaining_capacity_volume: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mrescapa1"),
-    )
+    remaining_capacity_volume: float | None = _api_field("mrescapa1")
     # Soft water Exchanger 2 [m³]
-    remaining_capacity_volume_2: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mrescapa2"),
-    )
+    remaining_capacity_volume_2: float | None = _api_field("mrescapa2")
     # Residual capacity Exchanger 1 [%]
-    remaining_capacity_percentage: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mresidcap1"),
-    )
+    remaining_capacity_percentage: int | None = _api_field("mresidcap1")
     # Residual capacity Exchanger 2 [%]
-    remaining_capacity_percentage_2: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mresidcap2"),
-    )
+    remaining_capacity_percentage_2: int | None = _api_field("mresidcap2")
     # Salt-reach [days]
-    salt_range: int | None = field(
-        default=None,
-        metadata=json_config(field_name="msaltrange"),
-    )
+    salt_range: int | None = _api_field("msaltrange")
     # Salt consumption [kg]
-    salt_consumption: float | None = field(
-        default=None,
-        metadata=json_config(field_name="msaltusage"),
-    )
+    salt_consumption: float | None = _api_field("msaltusage")
     # Perform maintenance in [days]
-    next_service: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mmaint"),
-    )
+    next_service: int | None = _api_field("mmaint")
     # @TODO - This two parameter provide information about running regeneration
     #   if both have value 0 when no regeneration is running.
     #   Current observations:
@@ -1041,19 +579,11 @@ class DeviceRealtimeInfo:
     #       value 10 as soon as mremregstep is > 4400 then it changes to 20
     #       on mremregstep ~= 300 it changes to 30 and when < 10 it changes to 40
     # Remaining amount / time of current regeneration step
-    regeneration_remaining_time: float | None = field(
-        default=None, metadata=json_config(field_name="mremregstep")
-    )
+    regeneration_remaining_time: float | None = _api_field("mremregstep")
     # Regeneration step
-    regeneration_step: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mregstatus"),
-    )
+    regeneration_step: int | None = _api_field("mregstatus")
     # Make-up water volume [l]
-    make_up_water_volume: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mcountwatertank"),
-    )
+    make_up_water_volume: int | None = _api_field("mcountwatertank")
     # During [min] int?
     # during_min: int | None = field(
     #     default=None,
@@ -1071,80 +601,35 @@ class DeviceRealtimeInfo:
     # )
 
     # Adsorber exhausted percentage [%]
-    exhausted_percentage: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mlifeadsorb"),
-    )
+    exhausted_percentage: int | None = _api_field("mlifeadsorb")
     # Actual value soft water hardness [°dh] - int?
-    actual_value_soft_water_hardness: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mhardsoftw"),
-    )
+    actual_value_soft_water_hardness: int | None = _api_field("mhardsoftw")
     # Capacity figure [m³x°dH]
-    capacity_figure: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mcapacity"),
-    )
+    capacity_figure: float | None = _api_field("mcapacity")
     # Flow rate peak value [m³/h]
-    flow_rate_peak_value: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowmax"),
-    )
+    flow_rate_peak_value: float | None = _api_field("mflowmax")
     # Exchanger 1 peak value [m³/h] - float?
-    exchanger_peak_value: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowmax1reg2"),
-    )
+    exchanger_peak_value: float | None = _api_field("mflowmax1reg2")
     # Exchanger 2 peak value [m³/h] - float?
-    exchanger_peak_value_2: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowmax2reg1"),
-    )
+    exchanger_peak_value_2: float | None = _api_field("mflowmax2reg1")
     # Last regeneration Exchanger 1 [hh:mm]
-    last_regeneration_exchanger: datetime.time | None = field(
-        default=None,
-        metadata=json_config(field_name="mendreg1"),
-    )
+    last_regeneration_exchanger: datetime.time | None = _api_field("mendreg1")
     # Last regeneration Exchanger 2 [hh:mm]
-    last_regeneration_exchanger_2: datetime.time | None = field(
-        default=None,
-        metadata=json_config(field_name="mendreg2"),
-    )
+    last_regeneration_exchanger_2: datetime.time | None = _api_field("mendreg2")
     # Regeneration flow rate Exchanger 1 [l/h] - int?
-    regeneration_flow_rate_exchanger: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowreg1"),
-    )
+    regeneration_flow_rate_exchanger: int | None = _api_field("mflowreg1")
     # Regeneration flow rate Exchanger 2 [l/h] - int?
-    regeneration_flow_rate_exchanger_2: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowreg2"),
-    )
+    regeneration_flow_rate_exchanger_2: int | None = _api_field("mflowreg2")
     # Blending flow rate [m³/h] - float?
-    blending_flow_rate: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mflowblend"),
-    )
+    blending_flow_rate: float | None = _api_field("mflowblend")
     # Step indication regeneration valve 1
-    step_indication_regeneration_valve: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mstep1"),
-    )
+    step_indication_regeneration_valve: int | None = _api_field("mstep1")
     # Step indication regeneration valve 2
-    step_indication_regeneration_valve_2: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mstep2"),
-    )
+    step_indication_regeneration_valve_2: int | None = _api_field("mstep2")
     # Current chlorine [mA]
-    current_chlorine: int | None = field(
-        default=None,
-        metadata=json_config(field_name="mcurrent"),
-    )
+    current_chlorine: int | None = _api_field("mcurrent")
     # Adsorber remaining amount of water [m³] - float?
-    remaining_amount_of_water: float | None = field(
-        default=None,
-        metadata=json_config(field_name="mreswatadmod"),
-    )
+    remaining_amount_of_water: float | None = _api_field("mreswatadmod")
 
 
 @dataclass_json(letter_case=LetterCase.CAMEL)
