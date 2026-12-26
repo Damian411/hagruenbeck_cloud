@@ -1,12 +1,13 @@
 """Preserve refresh samples and their reporting semantics."""
 import asyncio
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from zoneinfo import ZoneInfo
 
 from custom_components.gruenbeck_cloud import coordinator as cloud, realtime
 from custom_components.gruenbeck_cloud.api.const import (
@@ -62,6 +63,8 @@ def device(request: pytest.FixtureRequest) -> Device:
 def _assert_capture_cleared(device: Device) -> None:
     """Check the post-session state without retaining earlier type narrowing."""
     assert device.http_refresh_sample is None
+    assert device.http_refresh_sample_date is None
+    assert device.http_update_sample_date is None
     assert device.websocket_sample is None
 
 
@@ -151,6 +154,7 @@ async def test_update_presence_wins(device: Device) -> None:
         "hwaterusage0": 89,
         "maverage": 316,
     }
+    device.http_refresh_sample_date = cloud.dt_util.now().date()
     update = {
         "mflowmax": None,
         "mhardsoftw": True,
@@ -183,6 +187,7 @@ async def test_unavailable_update_preserves_refresh(device: Device) -> None:
         _RAW
     )
     device.http_refresh_sample = _REFRESH.copy()
+    device.http_refresh_sample_date = cloud.dt_util.now().date()
     api = Mock(get_http_realtime=AsyncMock(side_effect=TimeoutError))
     await cloud.GruenbeckCloudCoordinator._refresh_http_realtime(Mock(api=api), device)
     assert device.realtime.flow_rate_peak_value is None
@@ -222,6 +227,8 @@ async def test_first_refresh_failure_clears_capture(
 ) -> None:
     """Reset an old capture before a session and clear it after the read."""
     device.http_refresh_sample = {"hwaterusage0": 89}
+    device.http_refresh_sample_date = date(2026, 12, 19)
+    device.http_update_sample_date = date(2026, 12, 19)
     monkeypatch.setattr(realtime, "sleep", AsyncMock())
     api = Mock(
         device=device,
@@ -233,6 +240,8 @@ async def test_first_refresh_failure_clears_capture(
 
     async def read_update() -> None:
         assert device.http_refresh_sample == {}
+        assert device.http_refresh_sample_date is None
+        assert device.http_update_sample_date is None
 
     session = realtime.HttpRealtimeSession(api)
     assert not await session.refresh(read_update)
@@ -751,3 +760,120 @@ async def test_http_request_builder_preserves_refresh_cycle(
         "refresh_maverage" in device.additional_measurements.refresh_unchanged_fields
     ) is retained
     _assert_capture_cleared(device)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("start_second", "refresh_payloads", "update", "expected", "sample_day"),
+    [
+        (55, [_REFRESH], {}, (None, None, None), 21),
+        (55, [_REFRESH], {"hwaterusage0": 0, "hlime0": 5}, (0, 5, None), 21),
+        (55, [_REFRESH], TimeoutError(), (None, None, None), 21),
+        (
+            55,
+            [{}, {"hwaterusage0": 0, "hlime0": 0, "hsaltusage0": 0}],
+            {},
+            (0, 0, 0),
+            21,
+        ),
+        (
+            55,
+            [{}, {"hwaterusage0": 0, "hlime0": 0, "hsaltusage0": 0}],
+            {"hwaterusage0": None, "hlime0": "invalid"},
+            (None, None, 0),
+            21,
+        ),
+        (49, [_REFRESH], {}, (89, 32, 0), 20),
+        (49, [_REFRESH], {"hwaterusage0": 5}, (5, 32, 0), 20),
+        (49, [_REFRESH], TimeoutError(), (89, 32, 0), 20),
+    ],
+)
+async def test_http_midnight_rollover(
+    device: Device,
+    monkeypatch: pytest.MonkeyPatch,
+    start_second: int,
+    refresh_payloads: list[dict[str, Any]],
+    update: dict[str, Any] | Exception,
+    expected: tuple[int | None, int | None, int | None],
+    sample_day: int,
+) -> None:
+    """Compare local refresh receipt days with the update day, not the leave day."""
+    start = datetime(
+        2026, 12, 20, 23, 59, start_second, tzinfo=ZoneInfo("Europe/Berlin")
+    )
+    clock = Mock(return_value=0.0)
+    monkeypatch.setattr(realtime, "monotonic", clock)
+    monkeypatch.setattr(
+        cloud.dt_util, "now", lambda: start + timedelta(seconds=clock())
+    )
+    device.additional_measurements = device.additional_measurements.with_refresh_raw(
+        _RAW, sample_date=start.date()
+    )
+    responses = iter(refresh_payloads)
+
+    def refresh() -> bool:
+        payload = next(responses)
+        device.update_from_http_response(payload)
+        return bool(payload)
+
+    async def delay(seconds: float) -> None:
+        clock.return_value += seconds
+
+    api = Mock(
+        device=device,
+        refresh_sd=AsyncMock(side_effect=refresh),
+        read_http_update=AsyncMock(),
+        leave_sd=AsyncMock(),
+    )
+    if isinstance(update, Exception):
+        api.read_http_update.side_effect = update
+    else:
+        api.read_http_update.return_value = update
+    monkeypatch.setattr(realtime, "sleep", delay)
+    coordinator = Mock(api=api)
+
+    async def read_update() -> dict[str, Any] | None:
+        return await cloud.GruenbeckCloudCoordinator._read_http_update(
+            coordinator, device
+        )
+
+    def apply_update(data: dict[str, Any] | None) -> None:
+        # Even when leave crosses midnight, use the update receipt date.
+        assert cloud.dt_util.now().date() == date(2026, 12, 21)
+        cloud.GruenbeckCloudCoordinator._apply_http_update(coordinator, device, data)
+
+    assert await realtime.HttpRealtimeSession(api).refresh(read_update, apply_update)
+    extras = device.additional_measurements
+    assert (
+        extras.refresh_hwaterusage0,
+        extras.refresh_hlime0,
+        extras.refresh_hsaltusage0,
+    ) == expected
+    assert extras.refresh_sample_date == date(2026, 12, sample_day)
+    assert extras.refresh_maverage == _RAW["maverage"]
+    api.read_http_update.assert_awaited_once_with(device)
+    api.leave_sd.assert_awaited_once()
+    assert api.refresh_sd.await_count == len(refresh_payloads)
+    _assert_capture_cleared(device)
+
+
+@pytest.mark.parametrize("later_payload", [{}, {"hwaterusage0": 0}, {"hlime0": None}])
+def test_partial_refresh_does_not_redate_daily_fields(
+    device: Device, monkeypatch: pytest.MonkeyPatch, later_payload: dict[str, Any]
+) -> None:
+    """A later empty or partial response must not re-date earlier daily readings."""
+    start = datetime(2026, 12, 20, 23, 59, 55, tzinfo=ZoneInfo("Europe/Berlin"))
+    local_now = Mock(return_value=start)
+    monkeypatch.setattr(cloud.dt_util, "now", local_now)
+    device.http_refresh_sample = {}
+    device.update_from_http_response(_REFRESH)
+    local_now.return_value += timedelta(seconds=10)
+    device.update_from_http_response(later_payload)
+    result = device.http_refresh_for_date(local_now.return_value.date())
+    assert result is not None
+    assert result.get("maverage") == _RAW["maverage"]
+    assert {
+        key: result[key]
+        for key in ("hwaterusage0", "hlime0", "hsaltusage0")
+        if key in result
+    } == later_payload

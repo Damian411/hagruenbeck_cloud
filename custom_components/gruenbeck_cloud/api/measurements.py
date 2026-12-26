@@ -28,7 +28,7 @@ _HTTP_REFRESH_FIELDS = frozenset(
 )
 
 
-_DAILY_REFRESH_KEYS = ("hwaterusage0", "hlime0", "hsaltusage0")
+DAILY_REFRESH_KEYS = ("hwaterusage0", "hlime0", "hsaltusage0")
 _SLOW_REFRESH_KEYS = ("maverage", "mstddev", "minspect")
 
 
@@ -136,7 +136,7 @@ class ExtraMeasurements:
         values = data if isinstance(data, dict) else {}
         unchanged: dict[str, int | float | None] = {}
         if sample_date is not None and isinstance(data, dict):
-            for key in _SLOW_REFRESH_KEYS + _DAILY_REFRESH_KEYS:
+            for key in _SLOW_REFRESH_KEYS + DAILY_REFRESH_KEYS:
                 if key not in values and (
                     key in _SLOW_REFRESH_KEYS or sample_date == self.refresh_sample_date
                 ):
