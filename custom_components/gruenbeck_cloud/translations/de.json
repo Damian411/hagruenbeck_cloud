@@ -434,7 +434,7 @@
         "name": "Weichwasserhärte"
       },
       "soft_water_quantity": {
-        "name": "Weichwasserverbrauch"
+        "name": "Weichwasserverbrauch gesamt"
       },
       "soft_water_quantity_2": {
         "name": "Weichwasserverbrauch Austauscher 2"
@@ -518,7 +518,7 @@
         "name": "Refresh mregpercent1 (Rohwert)"
       },
       "salt_consumption": {
-        "name": "Salzverbrauch"
+        "name": "Salzverbrauch gesamt"
       },
       "next_service": {
         "name": "Nächste Wartung"
