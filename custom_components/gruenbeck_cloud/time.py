@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api.models import Device
-from .const import DOMAIN
+from .const import DOMAIN, WEEKDAYS
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
 
@@ -28,181 +28,24 @@ class GruenbeckCloudEntityDescription(TimeEntityDescription):
     )
 
 
-TIMES: tuple[GruenbeckCloudEntityDescription, ...] = (
-    #################################################################
-    #                                                               #
-    # Disabled Entities - Need to be activated manually in Frontend #
-    #                                                               #
-    #################################################################
-    # Regeneration mode configuration
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_monday_1",
-        translation_key="regeneration_time_monday_1",
+def _regeneration_time_description(
+    day: str, slot: int
+) -> GruenbeckCloudEntityDescription:
+    """Describe one regeneration time slot for the specified weekday."""
+    key = f"regeneration_time_{day}_{slot}"
+    return GruenbeckCloudEntityDescription(
+        key=key,
+        translation_key=key,
         entity_category=EntityCategory.CONFIG,
         entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_monday_1,
-        update_fn=lambda device, value: {"regeneration_time_monday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_monday_2",
-        translation_key="regeneration_time_monday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_monday_2,
-        update_fn=lambda device, value: {"regeneration_time_monday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_monday_3",
-        translation_key="regeneration_time_monday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_monday_3,
-        update_fn=lambda device, value: {"regeneration_time_monday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_tuesday_1",
-        translation_key="regeneration_time_tuesday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_tuesday_1,
-        update_fn=lambda device, value: {"regeneration_time_tuesday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_tuesday_2",
-        translation_key="regeneration_time_tuesday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_tuesday_2,
-        update_fn=lambda device, value: {"regeneration_time_tuesday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_tuesday_3",
-        translation_key="regeneration_time_tuesday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_tuesday_3,
-        update_fn=lambda device, value: {"regeneration_time_tuesday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_wednesday_1",
-        translation_key="regeneration_time_wednesday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_wednesday_1,
-        update_fn=lambda device, value: {"regeneration_time_wednesday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_wednesday_2",
-        translation_key="regeneration_time_wednesday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_wednesday_2,
-        update_fn=lambda device, value: {"regeneration_time_wednesday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_wednesday_3",
-        translation_key="regeneration_time_wednesday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_wednesday_3,
-        update_fn=lambda device, value: {"regeneration_time_wednesday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_thursday_1",
-        translation_key="regeneration_time_thursday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_thursday_1,
-        update_fn=lambda device, value: {"regeneration_time_thursday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_thursday_2",
-        translation_key="regeneration_time_thursday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_thursday_2,
-        update_fn=lambda device, value: {"regeneration_time_thursday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_thursday_3",
-        translation_key="regeneration_time_thursday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_thursday_3,
-        update_fn=lambda device, value: {"regeneration_time_thursday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_friday_1",
-        translation_key="regeneration_time_friday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_friday_1,
-        update_fn=lambda device, value: {"regeneration_time_friday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_friday_2",
-        translation_key="regeneration_time_friday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_friday_2,
-        update_fn=lambda device, value: {"regeneration_time_friday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_friday_3",
-        translation_key="regeneration_time_friday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_friday_3,
-        update_fn=lambda device, value: {"regeneration_time_friday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_saturday_1",
-        translation_key="regeneration_time_saturday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_saturday_1,
-        update_fn=lambda device, value: {"regeneration_time_saturday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_saturday_2",
-        translation_key="regeneration_time_saturday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_saturday_2,
-        update_fn=lambda device, value: {"regeneration_time_saturday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_saturday_3",
-        translation_key="regeneration_time_saturday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_saturday_3,
-        update_fn=lambda device, value: {"regeneration_time_saturday_3": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_sunday_1",
-        translation_key="regeneration_time_sunday_1",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_sunday_1,
-        update_fn=lambda device, value: {"regeneration_time_sunday_1": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_sunday_2",
-        translation_key="regeneration_time_sunday_2",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_sunday_2,
-        update_fn=lambda device, value: {"regeneration_time_sunday_2": value},
-    ),
-    GruenbeckCloudEntityDescription(
-        key="regeneration_time_sunday_3",
-        translation_key="regeneration_time_sunday_3",
-        entity_category=EntityCategory.CONFIG,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.parameters.regeneration_time_sunday_3,
-        update_fn=lambda device, value: {"regeneration_time_sunday_3": value},
-    ),
+        value_fn=lambda device: getattr(device.parameters, key),
+        update_fn=lambda device, value: {key: value},
+    )
+
+
+# Regeneration mode configuration (disabled by default).
+TIMES: tuple[GruenbeckCloudEntityDescription, ...] = tuple(
+    _regeneration_time_description(day, slot) for day in WEEKDAYS for slot in (1, 2, 3)
 )
 
 

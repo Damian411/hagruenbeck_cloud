@@ -19,7 +19,7 @@ from .api.const import (
     PARAMETER_WATER_UNITS,
 )
 from .api.models import Device
-from .const import DOMAIN
+from .const import DOMAIN, WEEKDAYS
 from .coordinator import GruenbeckCloudCoordinator
 from .models import GruenbeckCloudEntity
 
@@ -31,6 +31,25 @@ class GruenbeckCloudEntityDescription(SelectEntityDescription):
     exists_fn: Callable[[Device], bool] = lambda _: True
     value_fn: Callable[[Device], str | None]
     update_fn: Callable[[Device, str], dict[str, int]]
+
+
+def _individual_mode_description(day: str) -> GruenbeckCloudEntityDescription:
+    """Describe the individual operating mode for the specified weekday."""
+    key = f"mode_individual_{day}"
+    return GruenbeckCloudEntityDescription(
+        key=key,
+        translation_key=key,
+        entity_registry_enabled_default=False,
+        options=list(PARAMETER_OPERATION_MODES.values()),
+        value_fn=lambda device: PARAMETER_OPERATION_MODES[
+            getattr(device.parameters, key)
+        ],
+        update_fn=lambda device, option: {
+            key: list(PARAMETER_OPERATION_MODES.keys())[
+                list(PARAMETER_OPERATION_MODES.values()).index(option)
+            ]
+        },
+    )
 
 
 SELECTS: tuple[GruenbeckCloudEntityDescription, ...] = (
@@ -105,104 +124,7 @@ SELECTS: tuple[GruenbeckCloudEntityDescription, ...] = (
             ]
         },
     ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_monday",
-        translation_key="mode_individual_monday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_monday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_monday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_tuesday",
-        translation_key="mode_individual_tuesday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_tuesday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_tuesday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_wednesday",
-        translation_key="mode_individual_wednesday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_wednesday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_wednesday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_thursday",
-        translation_key="mode_individual_thursday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_thursday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_thursday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_friday",
-        translation_key="mode_individual_friday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_friday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_friday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_saturday",
-        translation_key="mode_individual_saturday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_saturday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_saturday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
-    GruenbeckCloudEntityDescription(
-        key="mode_individual_sunday",
-        translation_key="mode_individual_sunday",
-        entity_registry_enabled_default=False,
-        options=list(PARAMETER_OPERATION_MODES.values()),
-        value_fn=lambda device: PARAMETER_OPERATION_MODES[
-            device.parameters.mode_individual_sunday  # type: ignore[index]
-        ],
-        update_fn=lambda device, option: {
-            "mode_individual_sunday": list(PARAMETER_OPERATION_MODES.keys())[
-                list(PARAMETER_OPERATION_MODES.values()).index(option)
-            ]
-        },
-    ),
+    *(_individual_mode_description(day) for day in WEEKDAYS),
 )
 
 
