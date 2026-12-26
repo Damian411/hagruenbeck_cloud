@@ -239,7 +239,8 @@ class _GruenbeckCloudApi(DiagnosticGruenbeckCloud):
 
 def _decode_http_realtime(device: Device, data: Any) -> DeviceRealtimeInfo:
     """Combine the current update with all observed refresh fields."""
-    refresh_sample = device.http_refresh_sample
+    sample_date = device.http_update_sample_date or dt_util.now().date()
+    refresh_sample = device.http_refresh_for_date(sample_date)
     if (
         refresh_sample is not None or device.websocket_sample is not None
     ) and not isinstance(data, dict):
@@ -256,7 +257,7 @@ def _decode_http_realtime(device: Device, data: Any) -> DeviceRealtimeInfo:
     extras = device.additional_measurements.with_realtime(data, partial=False)
     device.additional_measurements = extras.with_refresh_raw(
         data if refresh_sample is not None else None,
-        sample_date=dt_util.now().date() if refresh_sample is not None else None,
+        sample_date=sample_date if refresh_sample is not None else None,
     )
     return realtime
 
@@ -269,11 +270,11 @@ def _apply_http_failure(device: Device, logger: logging.Logger) -> None:
     if device.websocket_sample is not None:
         _apply_websocket_sample(device)
     else:
+        sample_date = device.http_update_sample_date or dt_util.now().date()
+        refresh_sample = device.http_refresh_for_date(sample_date)
         device.additional_measurements = extras.with_refresh_raw(
-            device.http_refresh_sample,
-            sample_date=dt_util.now().date()
-            if device.http_refresh_sample is not None
-            else None,
+            refresh_sample,
+            sample_date=sample_date if refresh_sample is not None else None,
         )
     logger.debug("HTTP measurements unavailable")
 
@@ -798,6 +799,9 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             raise
         except (ClientError, ApiError, TimeoutError, ValidationError, ValueError):
             return None
+        finally:
+            # Anchor the sample before the subsequent leave request, even on failure.
+            device.http_update_sample_date = dt_util.now().date()
         return data if isinstance(data, dict) else {}
 
     def _apply_http_update(self, device: Device, data: dict[str, Any] | None) -> None:

@@ -171,15 +171,25 @@ def test_runtime_state_not_accepted_from_cloud(device: Device) -> None:
     payload = {
         "additionalMeasurements": {"limeRetained": 99},
         "httpRefreshSample": {"mlime": 99},
+        "httpRefreshSampleDate": "2026-12-20",
+        "http_update_sample_date": "2026-12-20",
         "websocket_sample": {"mlime": 99},
     }
     result = device.update_from_dict(payload)
     assert result.additional_measurements.lime_retained == 37
     assert result.http_refresh_sample is None
+    assert result.http_refresh_sample_date is None
+    assert result.http_update_sample_date is None
     assert result.websocket_sample is None
     encoded = result.to_dict()  # type: ignore[attr-defined]
     assert (
-        not {"additionalMeasurements", "httpRefreshSample", "websocketSample"}
+        not {
+            "additionalMeasurements",
+            "httpRefreshSample",
+            "httpRefreshSampleDate",
+            "httpUpdateSampleDate",
+            "websocketSample",
+        }
         & encoded.keys()
     )
 

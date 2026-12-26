@@ -65,11 +65,15 @@ class HttpRealtimeSession:
             device = self.api.device
             if device is not None:
                 device.http_refresh_sample = {}
+                device.http_refresh_sample_date = None
+                device.http_update_sample_date = None
             try:
                 return await self._refresh(read_update, apply_update)
             finally:
                 if device is not None:
                     device.http_refresh_sample = None
+                    device.http_refresh_sample_date = None
+                    device.http_update_sample_date = None
 
     async def _request_refresh(self, number: int, *, timeout: float) -> bool | None:
         """Distinguish empty responses from recoverable request failures."""

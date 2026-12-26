@@ -9,6 +9,8 @@ from typing import Any, TypeVar, cast
 from dataclasses_json import LetterCase, config as json_config, dataclass_json
 from marshmallow import fields as mm_fields
 
+from homeassistant.util import dt as dt_util
+
 from .const import (
     API_WS_RESPONSE_TYPE_DATA,
     API_WS_RESPONSE_TYPE_DATA_TARGETS,
@@ -23,7 +25,12 @@ from .const import (
 )
 from .exceptions import ResponseError
 from .history import HistoryValues
-from .measurements import ExtraMeasurements, capture_refresh_fields, numeric_realtime
+from .measurements import (
+    DAILY_REFRESH_KEYS,
+    ExtraMeasurements,
+    capture_refresh_fields,
+    numeric_realtime,
+)
 
 _Model = TypeVar("_Model")
 
@@ -1318,6 +1325,20 @@ class Device:
         compare=False,
         metadata=json_config(exclude=lambda _: True),
     )
+    http_refresh_sample_date: datetime.date | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
+    http_update_sample_date: datetime.date | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+        metadata=json_config(exclude=lambda _: True),
+    )
     websocket_sample: dict[str, Any] | None = field(
         default=None,
         init=False,
@@ -1366,6 +1387,11 @@ class Device:
         """Merge a refresh delta and observe only values from the selected device."""
         if data.get("id", self.id) not in (self.id, self.serial_number):
             return self
+        received_on = (
+            dt_util.now().date()
+            if self.http_refresh_sample is not None and self.websocket_sample is None
+            else None
+        )
         realtime = _merge_model(
             DeviceRealtimeInfo, self.realtime, numeric_realtime(data)
         )
@@ -1373,8 +1399,29 @@ class Device:
         self.realtime = realtime
         self.additional_measurements = extras
         if self.http_refresh_sample is not None:
+            if received_on is not None and self.http_refresh_sample_date != received_on:
+                for key in DAILY_REFRESH_KEYS:
+                    self.http_refresh_sample.pop(key, None)
+                self.http_refresh_sample_date = received_on
             capture_refresh_fields(self.http_refresh_sample, data)
         return self
+
+    def http_refresh_for_date(
+        self, sample_date: datetime.date
+    ) -> dict[str, Any] | None:
+        """Exclude daily HTTP readings received outside the update's local day."""
+        sample = self.http_refresh_sample
+        if (
+            sample is not None
+            and self.websocket_sample is None
+            and self.http_refresh_sample_date != sample_date
+        ):
+            return {
+                key: value
+                for key, value in sample.items()
+                if key not in DAILY_REFRESH_KEYS
+            }
+        return sample
 
     def update_from_ws_response(self, data: dict[str, Any]) -> "Device":
         """Merge accepted push fields without partially applying invalid frames."""
