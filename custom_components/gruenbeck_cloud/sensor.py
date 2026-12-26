@@ -287,12 +287,18 @@ SENSORS: tuple[GruenbeckCloudEntityDescription, ...] = (
     GruenbeckCloudEntityDescription(
         key="refresh_maverage",
         translation_key="refresh_maverage",
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_unit_of_measurement=UnitOfVolume.LITERS,
+        device_class=SensorDeviceClass.VOLUME,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.additional_measurements.refresh_maverage,
     ),
     GruenbeckCloudEntityDescription(
         key="refresh_mstddev",
         translation_key="refresh_mstddev",
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_unit_of_measurement=UnitOfVolume.LITERS,
+        device_class=SensorDeviceClass.VOLUME,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda device: device.additional_measurements.refresh_mstddev,
     ),
