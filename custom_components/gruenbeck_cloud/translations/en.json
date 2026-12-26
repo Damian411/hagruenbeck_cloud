@@ -386,7 +386,7 @@
         "name": "Refresh mregpercent1 (raw)"
       },
       "salt_consumption": {
-        "name": "Salt Consumption"
+        "name": "Total Salt Consumption"
       },
       "salt_range": {
         "name": "Salt Range"
@@ -395,7 +395,7 @@
         "name": "Soft Water"
       },
       "soft_water_quantity": {
-        "name": "Soft Water Quantity"
+        "name": "Total Soft Water Consumption"
       },
       "soft_water_quantity_2": {
         "name": "Soft Water Quantity Exchanger 2"
