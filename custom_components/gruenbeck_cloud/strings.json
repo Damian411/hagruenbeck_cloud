@@ -371,10 +371,10 @@
         "name": "Salt consumption today (realtime)"
       },
       "refresh_maverage": {
-        "name": "Refresh maverage (raw)"
+        "name": "Weekday water consumption (mean)"
       },
       "refresh_mstddev": {
-        "name": "Refresh mstddev (raw)"
+        "name": "Weekday water consumption (standard deviation)"
       },
       "refresh_minspect": {
         "name": "Days until inspection"

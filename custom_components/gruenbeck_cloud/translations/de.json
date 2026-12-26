@@ -503,10 +503,10 @@
         "name": "Salzverbrauch heute (Echtzeit)"
       },
       "refresh_maverage": {
-        "name": "Refresh maverage (Rohwert)"
+        "name": "Wochentagsbezogener Wasserverbrauch (Mittelwert)"
       },
       "refresh_mstddev": {
-        "name": "Refresh mstddev (Rohwert)"
+        "name": "Wochentagsbezogener Wasserverbrauch (Standardabweichung)"
       },
       "refresh_minspect": {
         "name": "Tage bis zur Inspektion"

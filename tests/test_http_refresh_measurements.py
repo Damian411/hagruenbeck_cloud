@@ -348,7 +348,24 @@ def test_refresh_sensor_translations(resource: str) -> None:
     assert entities["refresh_minspect"]["name"] == (
         "Tage bis zur Inspektion" if german else "Days until inspection"
     )
-    for key in _RAW.keys() - {"hwaterusage0", "hlime0", "hsaltusage0", "minspect"}:
+    assert entities["refresh_maverage"]["name"] == (
+        "Wochentagsbezogener Wasserverbrauch (Mittelwert)"
+        if german
+        else "Weekday water consumption (mean)"
+    )
+    assert entities["refresh_mstddev"]["name"] == (
+        "Wochentagsbezogener Wasserverbrauch (Standardabweichung)"
+        if german
+        else "Weekday water consumption (standard deviation)"
+    )
+    for key in _RAW.keys() - {
+        "hwaterusage0",
+        "hlime0",
+        "hsaltusage0",
+        "minspect",
+        "maverage",
+        "mstddev",
+    }:
         assert key in entities[f"refresh_{key}"]["name"]
 
 
