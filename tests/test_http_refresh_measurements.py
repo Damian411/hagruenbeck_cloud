@@ -307,6 +307,10 @@ def test_refresh_sensor_descriptions(device: Device) -> None:
         if key == "hwaterusage0":
             assert desc.native_unit_of_measurement == UnitOfVolume.LITERS
             assert desc.device_class == SensorDeviceClass.WATER
+        elif key in {"maverage", "mstddev"}:
+            assert desc.native_unit_of_measurement == UnitOfVolume.LITERS
+            assert desc.suggested_unit_of_measurement == UnitOfVolume.LITERS
+            assert desc.device_class == SensorDeviceClass.VOLUME
         elif key == "minspect":
             assert desc.native_unit_of_measurement == UnitOfTime.DAYS
             assert desc.device_class == SensorDeviceClass.DURATION
