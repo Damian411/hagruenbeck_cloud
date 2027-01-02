@@ -1,4 +1,7 @@
 {
+  "common": {
+    "low_salt_notification": "**Salt supply low**\n\nPlease refill the salt supply."
+  },
   "config": {
     "abort": {
       "already_configured": "Device is already configured",

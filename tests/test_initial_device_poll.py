@@ -132,6 +132,25 @@ async def test_initial_and_scheduled_poll(
         *history,
         {"id": "test-device", "name": "Updated details"},
     ]
+    flags = iter((False, True))
+    observed_flags = []
+
+    async def refresh_measurements(*_args: object) -> bool:
+        """Publish the current poll's decoded salt flag."""
+        device = coordinator.api.device
+        assert device is not None
+        device.update_from_http_response({"msaltrange": next(flags)})
+        return True
+
+    if combined:
+        coordinator._http_realtime_session.refresh.side_effect = refresh_measurements
+    else:
+        coordinator._refresh_websocket_realtime.side_effect = refresh_measurements
+    coordinator._async_sync_alarm_notification.side_effect = (
+        lambda device: observed_flags.append(
+            device.additional_measurements.salt_range_flag
+        )
+    )
     poll = partial(cloud.GruenbeckCloudCoordinator._async_poll_data, coordinator)
     first = await poll()
     assert isinstance(first, Device)
@@ -147,6 +166,7 @@ async def test_initial_and_scheduled_poll(
     clock.return_value += 900.0
     second = await poll()
     assert second is coordinator.api.device
+    assert observed_flags == [False, True]
     assert second.name == "Updated details"
     assert second.parameters.raw_water_hardness == 20
     assert second.additional_measurements.installed_on == date(2025, 8, 29)

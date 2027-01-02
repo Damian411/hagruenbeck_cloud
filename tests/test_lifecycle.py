@@ -390,6 +390,9 @@ def test_alarm_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
         config_entry=Mock(options={CONF_ALARM_NOTIFICATIONS: True}),
         _alarm_notification_id="test-alert",
         _alarm_notification_message=None,
+        _notification_alerts=None,
+        _salt_notification_active=False,
+        _low_salt_message=cloud._LOW_SALT_MESSAGE,
     )
     warning = Mock(
         error_code=26,
@@ -399,6 +402,7 @@ def test_alarm_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
         is_resolved=False,
     )
     device = Mock(errors=[warning])
+    device.additional_measurements.salt_range_flag = None
     device.name = "device"
     for _ in range(2):
         cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification(
@@ -418,3 +422,168 @@ def test_alarm_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
     cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification(coordinator, device)
     dismiss.assert_called_once_with(coordinator.hass, "test-alert")
     assert coordinator._alarm_notification_message is None
+
+
+@pytest.fixture
+def alarm_coordinator(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """Isolate local notification state from Home Assistant and the cloud."""
+    monkeypatch.setattr(cloud.persistent_notification, "async_create", Mock())
+    monkeypatch.setattr(cloud.persistent_notification, "async_dismiss", Mock())
+    return Mock(
+        config_entry=Mock(options={CONF_ALARM_NOTIFICATIONS: True}),
+        _alarm_notification_id="test-alert",
+        _alarm_notification_message=None,
+        _notification_alerts=None,
+        _salt_notification_active=False,
+        _low_salt_message=cloud._LOW_SALT_MESSAGE,
+    )
+
+
+def test_low_salt_notification_after_acknowledgement(alarm_coordinator: Mock) -> None:
+    """Keep the salt alert until a valid refill and preserve other alerts."""
+    salt = Mock(
+        error_code=26,
+        date=datetime(2026, 12, 13, tzinfo=UTC),
+        message="Low salt",
+        description="Refill",
+        is_resolved=False,
+    )
+    other = Mock(
+        error_code=27,
+        date=datetime(2026, 12, 13, tzinfo=UTC),
+        message="Other warning",
+        description="Check device",
+        is_resolved=False,
+    )
+    device = Mock(name="device", errors=[salt, other])
+    device.name = "device"
+    device.additional_measurements.salt_range_flag = False
+    sync = cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification
+    create = cloud.persistent_notification.async_create
+    dismiss = cloud.persistent_notification.async_dismiss
+    other_message = "**Other warning (Code 27)**\n\nCheck device"
+
+    sync(alarm_coordinator, device)
+    assert alarm_coordinator._alarm_notification_message == (
+        "**Low salt (Code 26)**\n\nRefill\n\n" + other_message
+    )
+    sync(alarm_coordinator, device)
+    create.assert_called_once()
+
+    salt.is_resolved = True
+    sync(alarm_coordinator, device)
+    assert alarm_coordinator._alarm_notification_message == (
+        other_message + "\n\n" + cloud._LOW_SALT_MESSAGE
+    )
+    assert create.call_count == 2
+
+    # A removed or missing warning and an unknown measurement are not a refill.
+    device.errors = [other]
+    sync(alarm_coordinator, device)
+    device.errors = None
+    device.additional_measurements.salt_range_flag = None
+    sync(alarm_coordinator, device)
+    assert create.call_count == 2
+    dismiss.assert_not_called()
+
+    device.additional_measurements.salt_range_flag = True
+    sync(alarm_coordinator, device)
+    assert alarm_coordinator._alarm_notification_message == other_message
+    assert create.call_count == 3
+
+    device.errors = []
+    sync(alarm_coordinator, device)
+    dismiss.assert_called_once_with(alarm_coordinator.hass, "test-alert")
+    assert alarm_coordinator._alarm_notification_message is None
+
+
+@pytest.mark.parametrize("errors", [None, []])
+def test_low_salt_notification_on_startup(
+    alarm_coordinator: Mock, errors: list | None
+) -> None:
+    """Report low salt even when no active Cloud warning is returned."""
+    device = Mock(errors=errors)
+    device.name = "device"
+    device.additional_measurements.salt_range_flag = False
+    sync = cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification
+    sync(alarm_coordinator, device)
+    cloud.persistent_notification.async_create.assert_called_once_with(
+        alarm_coordinator.hass,
+        cloud._LOW_SALT_MESSAGE,
+        title="device",
+        notification_id="test-alert",
+    )
+    device.additional_measurements.salt_range_flag = True
+    sync(alarm_coordinator, device)
+    cloud.persistent_notification.async_dismiss.assert_called_once_with(
+        alarm_coordinator.hass, "test-alert"
+    )
+
+
+@pytest.mark.parametrize("flag", [None, True, 0, 1, 15])
+def test_unknown_or_sufficient_salt_does_not_notify(
+    alarm_coordinator: Mock, flag: bool | int | None
+) -> None:
+    """Only explicit False starts a measurement-based salt notification."""
+    device = Mock(errors=[])
+    device.additional_measurements.salt_range_flag = flag
+    cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification(
+        alarm_coordinator, device
+    )
+    cloud.persistent_notification.async_create.assert_not_called()
+
+
+def test_low_salt_notification_switch(alarm_coordinator: Mock) -> None:
+    """Disable the local warning without losing the last confirmed salt status."""
+    device = Mock(errors=[])
+    device.name = "device"
+    device.additional_measurements.salt_range_flag = False
+    sync = cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification
+    set_enabled = cloud.GruenbeckCloudCoordinator.async_set_alarm_notifications
+    alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: False}
+    sync(alarm_coordinator, device)
+    cloud.persistent_notification.async_create.assert_not_called()
+
+    alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: True}
+    sync(alarm_coordinator, device)
+    cloud.persistent_notification.async_create.assert_called_once()
+
+    set_enabled(alarm_coordinator, False)
+    alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: False}
+    device.additional_measurements.salt_range_flag = None
+    sync(alarm_coordinator, device)
+    cloud.persistent_notification.async_dismiss.assert_called_once_with(
+        alarm_coordinator.hass, "test-alert"
+    )
+    assert alarm_coordinator._alarm_notification_message is None
+    assert cloud.persistent_notification.async_create.call_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("translations", "expected"),
+    [
+        ({}, cloud._LOW_SALT_MESSAGE),
+        (
+            {
+                "component.gruenbeck_cloud.common.low_salt_notification": (
+                    "Salzvorrat gering"
+                )
+            },
+            "Salzvorrat gering",
+        ),
+    ],
+)
+async def test_low_salt_notification_translation(
+    alarm_coordinator: Mock,
+    translations: dict[str, str],
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use Home Assistant's local translation with an English fallback."""
+    alarm_coordinator.hass.config.language = "de"
+    translate = AsyncMock(return_value=translations)
+    monkeypatch.setattr(cloud, "async_get_translations", translate)
+    await cloud.GruenbeckCloudCoordinator._async_setup(alarm_coordinator)
+    translate.assert_awaited_once_with(alarm_coordinator.hass, "de", "common", {DOMAIN})
+    assert alarm_coordinator._low_salt_message == expected
