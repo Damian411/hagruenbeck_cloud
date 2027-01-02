@@ -425,10 +425,18 @@ def test_alarm_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def alarm_coordinator(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Isolate local notification state from Home Assistant and the cloud."""
-    monkeypatch.setattr(cloud.persistent_notification, "async_create", Mock())
-    monkeypatch.setattr(cloud.persistent_notification, "async_dismiss", Mock())
+def notification_mocks(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock]:
+    """Mock Home Assistant's local notification functions."""
+    create = Mock()
+    dismiss = Mock()
+    monkeypatch.setattr(cloud.persistent_notification, "async_create", create)
+    monkeypatch.setattr(cloud.persistent_notification, "async_dismiss", dismiss)
+    return create, dismiss
+
+
+@pytest.fixture
+def alarm_coordinator() -> Mock:
+    """Isolate local notification state from the cloud."""
     return Mock(
         config_entry=Mock(options={CONF_ALARM_NOTIFICATIONS: True}),
         _alarm_notification_id="test-alert",
@@ -439,7 +447,9 @@ def alarm_coordinator(monkeypatch: pytest.MonkeyPatch) -> Mock:
     )
 
 
-def test_low_salt_notification_after_acknowledgement(alarm_coordinator: Mock) -> None:
+def test_low_salt_notification_after_acknowledgement(
+    alarm_coordinator: Mock, notification_mocks: tuple[Mock, Mock]
+) -> None:
     """Keep the salt alert until a valid refill and preserve other alerts."""
     salt = Mock(
         error_code=26,
@@ -459,8 +469,7 @@ def test_low_salt_notification_after_acknowledgement(alarm_coordinator: Mock) ->
     device.name = "device"
     device.additional_measurements.salt_range_flag = False
     sync = cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification
-    create = cloud.persistent_notification.async_create
-    dismiss = cloud.persistent_notification.async_dismiss
+    create, dismiss = notification_mocks
     other_message = "**Other warning (Code 27)**\n\nCheck device"
 
     sync(alarm_coordinator, device)
@@ -499,15 +508,16 @@ def test_low_salt_notification_after_acknowledgement(alarm_coordinator: Mock) ->
 
 @pytest.mark.parametrize("errors", [None, []])
 def test_low_salt_notification_on_startup(
-    alarm_coordinator: Mock, errors: list | None
+    alarm_coordinator: Mock, errors: list | None, notification_mocks: tuple[Mock, Mock]
 ) -> None:
     """Report low salt even when no active Cloud warning is returned."""
+    create, dismiss = notification_mocks
     device = Mock(errors=errors)
     device.name = "device"
     device.additional_measurements.salt_range_flag = False
     sync = cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification
     sync(alarm_coordinator, device)
-    cloud.persistent_notification.async_create.assert_called_once_with(
+    create.assert_called_once_with(
         alarm_coordinator.hass,
         cloud._LOW_SALT_MESSAGE,
         title="device",
@@ -515,26 +525,30 @@ def test_low_salt_notification_on_startup(
     )
     device.additional_measurements.salt_range_flag = True
     sync(alarm_coordinator, device)
-    cloud.persistent_notification.async_dismiss.assert_called_once_with(
-        alarm_coordinator.hass, "test-alert"
-    )
+    dismiss.assert_called_once_with(alarm_coordinator.hass, "test-alert")
 
 
 @pytest.mark.parametrize("flag", [None, True, 0, 1, 15])
 def test_unknown_or_sufficient_salt_does_not_notify(
-    alarm_coordinator: Mock, flag: bool | int | None
+    alarm_coordinator: Mock,
+    flag: bool | int | None,
+    notification_mocks: tuple[Mock, Mock],
 ) -> None:
     """Only explicit False starts a measurement-based salt notification."""
+    create, _ = notification_mocks
     device = Mock(errors=[])
     device.additional_measurements.salt_range_flag = flag
     cloud.GruenbeckCloudCoordinator._async_sync_alarm_notification(
         alarm_coordinator, device
     )
-    cloud.persistent_notification.async_create.assert_not_called()
+    create.assert_not_called()
 
 
-def test_low_salt_notification_switch(alarm_coordinator: Mock) -> None:
+def test_low_salt_notification_switch(
+    alarm_coordinator: Mock, notification_mocks: tuple[Mock, Mock]
+) -> None:
     """Disable the local warning without losing the last confirmed salt status."""
+    create, dismiss = notification_mocks
     device = Mock(errors=[])
     device.name = "device"
     device.additional_measurements.salt_range_flag = False
@@ -542,21 +556,19 @@ def test_low_salt_notification_switch(alarm_coordinator: Mock) -> None:
     set_enabled = cloud.GruenbeckCloudCoordinator.async_set_alarm_notifications
     alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: False}
     sync(alarm_coordinator, device)
-    cloud.persistent_notification.async_create.assert_not_called()
+    create.assert_not_called()
 
     alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: True}
     sync(alarm_coordinator, device)
-    cloud.persistent_notification.async_create.assert_called_once()
+    create.assert_called_once()
 
     set_enabled(alarm_coordinator, False)
     alarm_coordinator.config_entry.options = {CONF_ALARM_NOTIFICATIONS: False}
     device.additional_measurements.salt_range_flag = None
     sync(alarm_coordinator, device)
-    cloud.persistent_notification.async_dismiss.assert_called_once_with(
-        alarm_coordinator.hass, "test-alert"
-    )
+    dismiss.assert_called_once_with(alarm_coordinator.hass, "test-alert")
     assert alarm_coordinator._alarm_notification_message is None
-    assert cloud.persistent_notification.async_create.call_count == 1
+    assert create.call_count == 1
 
 
 @pytest.mark.asyncio
