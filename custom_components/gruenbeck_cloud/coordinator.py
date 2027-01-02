@@ -29,6 +29,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -57,6 +58,7 @@ from .const import (
     CONF_HTTP_ONLY,
     CONF_POLL_MINUTES,
     DOMAIN,
+    ERROR_CODE_SALT_SUPPLY_LOW,
     EVENT_DEVICE_ALERT,
     SERVICE_PARAM_PARAMETER,
     SERVICE_PARAM_VALUE,
@@ -77,6 +79,7 @@ from .runtime_debug import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+_LOW_SALT_MESSAGE = "**Salt supply low**\n\nPlease refill the salt supply."
 _PARAMETER_REFRESH_SECONDS = 60 * 60
 _HISTORY_REFRESH_SECONDS = 60 * 60
 # Numeric fields defined by DeviceRealtimeInfo in pygruenbeck_cloud 1.3.3.
@@ -334,10 +337,22 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         self._alerts_initialized = False
         self._alarm_notification_id = f"{DOMAIN}_alerts_{config_entry.entry_id}"
         self._alarm_notification_message: str | None = None
+        self._notification_alerts: list[DeviceError] | None = None
+        self._salt_notification_active = False
+        self._low_salt_message = _LOW_SALT_MESSAGE
         self._http_realtime_session = HttpRealtimeSession(self.api)
         self._realtime_session = RealtimeSession(self.api, hass, config_entry)
         super().__init__(
             hass, _LOGGER, name=DOMAIN, update_interval=self._poll_interval
+        )
+
+    async def _async_setup(self) -> None:
+        """Load the local notification text in the Home Assistant language."""
+        translations = await async_get_translations(
+            self.hass, self.hass.config.language, "common", {DOMAIN}
+        )
+        self._low_salt_message = translations.get(
+            f"component.{DOMAIN}.common.low_salt_notification", _LOW_SALT_MESSAGE
         )
 
     def _create_api(self) -> _GruenbeckCloudApi:
@@ -509,24 +524,42 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
 
     @callback
     def _async_sync_alarm_notification(self, device: Device) -> None:
-        """Sync the notification from the last successful HTTP device read."""
+        """Combine unresolved Cloud alerts with the last known salt status."""
+        if device.errors is not None:
+            self._notification_alerts = unresolved_errors(device)
+
+        salt_flag = device.additional_measurements.salt_range_flag
+        if salt_flag is False:
+            self._salt_notification_active = True
+        elif salt_flag is True:
+            self._salt_notification_active = False
+
         if not self.config_entry.options.get(CONF_ALARM_NOTIFICATIONS, False):
             return
-        if device.errors is None:
-            return
 
-        alerts = unresolved_errors(device)
-        if not alerts:
+        alerts = self._notification_alerts or []
+        messages = [
+            f"**{alert.message} (Code {alert.error_code})**\n\n{alert.description}"
+            for alert in sorted(alerts, key=alert_key)
+        ]
+        if self._salt_notification_active and not any(
+            alert.error_code == ERROR_CODE_SALT_SUPPLY_LOW for alert in alerts
+        ):
+            messages.append(self._low_salt_message)
+
+        if not messages:
+            if (
+                self._notification_alerts is None
+                and self._alarm_notification_message is None
+            ):
+                return
             self._alarm_notification_message = None
             persistent_notification.async_dismiss(
                 self.hass, self._alarm_notification_id
             )
             return
 
-        message = "\n\n".join(
-            f"**{alert.message} (Code {alert.error_code})**\n\n{alert.description}"
-            for alert in sorted(alerts, key=alert_key)
-        )
+        message = "\n\n".join(messages)
         if message != self._alarm_notification_message:
             persistent_notification.async_create(
                 self.hass,
@@ -847,6 +880,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
         )
 
         started = monotonic()
+        notification_device: Device | None = None
         try:
             if self.api.device is None:
                 debug_snapshot("poll start", lambda: "device selection required")
@@ -866,7 +900,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                     raise UpdateFailed("Configured device details unavailable")
             else:
                 device = await self.api.get_device_infos()
-            self._async_sync_alarm_notification(device)
+            notification_device = device
             now = monotonic()
             today = dt_util.now().date()
             debug_snapshot(
@@ -911,6 +945,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             if self.http_only:
                 self.update_interval = self._poll_interval
                 result = self.api.device or device
+                notification_device = result
                 self._debug_poll_result(
                     result,
                     started,
@@ -921,6 +956,7 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
             received = await self._refresh_websocket_realtime(device)
             self.update_interval = self._poll_interval
             result = self.api.device or device
+            notification_device = result
             self._debug_poll_result(
                 result, started, "HTTP + WebSocket" if received else "HTTP fallback"
             )
@@ -963,3 +999,6 @@ class GruenbeckCloudCoordinator(DataUpdateCoordinator[Device]):
                 else "Unable to get data from API"
             )
             raise UpdateFailed(f"{message}: {type(err).__name__}") from None
+        finally:
+            if notification_device is not None:
+                self._async_sync_alarm_notification(notification_device)

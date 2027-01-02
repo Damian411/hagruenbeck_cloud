@@ -1,4 +1,7 @@
 {
+  "common": {
+    "low_salt_notification": "**Salzvorrat gering**\n\nBitte füllen Sie den Salzvorrat nach."
+  },
   "config": {
     "abort": {
       "already_configured": "Gerät ist bereits konfiguriert",

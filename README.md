@@ -36,7 +36,7 @@ Live-data availability varies by device and firmware. Recent HTTP + Realtime cha
 - Water and salt consumption, lime removed, hardness, flow rates, remaining capacity, regeneration and maintenance information.
 - Daily consumption and weekday-specific consumption statistics (mean and standard deviation), where reported by the device.
 - Errors, warnings and low-salt alerts; a `device_alert` event entity and `gruenbeck_cloud_device_alert` event report newly detected unresolved alerts.
-- Optional persistent Home Assistant notifications via the **Alarm notifications in Home Assistant** switch (off by default).
+- Optional persistent Home Assistant notifications via the **Alarm notifications in Home Assistant** switch (off by default). On devices reporting a boolean salt supply status, low-salt notifications remain active after the device warning is acknowledged, until the salt supply is reported sufficient and the Cloud warning is no longer active.
 - Device controls for operating mode, hardness, regeneration schedules and other supported settings.
 - Optional diagnostic entities and manual API buttons, disabled by default where applicable.
 
